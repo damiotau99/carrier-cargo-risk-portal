@@ -8,7 +8,7 @@ const ICONS_SHIM = fileURLToPath(
 
 export default defineConfig({
   resolve: {
-    alias: [{ find: new RegExp('^@higgsfield-ai/icons'), replacement: ICONS_SHIM }],
+    alias: [{ find: new RegExp('^@higgsfield-ai/icons/'), replacement: ICONS_SHIM }],
   },
   plugins: [
     svgr({
