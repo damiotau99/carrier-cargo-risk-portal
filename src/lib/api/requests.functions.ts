@@ -3,7 +3,9 @@ import { z } from "zod";
 
 import { bindings } from "../bindings.server";
 
-type RequestData = Record<string, unknown> & { id: string; status?: string; approverNote?: string };
+type RequestValue = string | number | boolean | string[] | undefined;
+type RequestData = { id: string; status?: string; approverNote?: string; [key: string]: RequestValue };
+type AuditEntry = { id: number; request_id: string; event_type: string; actor_role: string; details: string; created_at: string };
 const demoSeed: RequestData[] = [
   { id: "DEMO-CR-001", company: "Fiktiv Rhein Cargo GmbH", country: "Германия", goods: "Медная стружка", value: 42000, currency: "EUR", risk: 24, cargoRisk: 63, status: "На согласовании", date: "2026-10-18", email: "dispatch@example.invalid", vat: "DE000000001", vehicle: "DEMO-RC-001 / DEMO-RC-002", origin: "Лейпциг, Германия", destination: "Прага, Чехия", transportCountry: "Германия", transport: "Автомобильный", remarks: "Только вымышленные данные", attachments: ["demo-insurance-policy.pdf"], abonaStatus: "Есть в ABONA", carrierCategory: "A1 — постоянный партнёр", lafStatus: "Документ действителен", liefNr: "DEMO-1001", description: "Демо-партия медной стружки в паллетной упаковке", createdByRole: "Spediteur", approverNote: "", riskReasons: ["Ликвидность груза по внутреннему демо-каталогу", "Стоимость и ручной статус ABONA учтены в оценке"] },
   { id: "DEMO-CR-002", company: "Fiktiv Baltic Transport OÜ", country: "Эстония", goods: "Упакованные продукты", value: 18600, currency: "EUR", risk: 42, cargoRisk: 28, status: "Недостающие сведения", date: "2026-10-17", email: "ops@example.invalid", vat: "EE000000002", vehicle: "DEMO-BT-003", origin: "Таллин, Эстония", destination: "Рига, Латвия", transportCountry: "Эстония", transport: "Автомобильный", remarks: "Нужна копия страхового документа", attachments: [], abonaStatus: "Ещё не проверено", carrierCategory: "B2 — средний стабильный перевозчик", lafStatus: "Не предоставлен", liefNr: "DEMO-1002", description: "Фиктивный груз упакованных продуктов", createdByRole: "Spediteur", approverNote: "Добавьте страховой документ и подтвердите номера транспорта.", riskReasons: ["Статус ABONA не подтверждён вручную", "Запрошен дополнительный документ"] }
@@ -21,14 +23,14 @@ function requireDemoWrites() {
 
 export const listRequests = createServerFn({ method: "GET" }).handler(async () => {
   const { DB } = bindings();
-  if (!demoWritesEnabled() || !DB) return { requests: demoSeed, events: [], canWrite: false };
+  if (!demoWritesEnabled() || !DB) { const events: AuditEntry[] = []; return { requests: demoSeed, events, canWrite: false }; }
   const rows = await DB.prepare("SELECT data_json FROM cargo_requests ORDER BY updated_at DESC").all<{ data_json: string }>();
   if (!rows.results.length) {
     const statements = demoSeed.map((row) => DB.prepare("INSERT OR IGNORE INTO cargo_requests (id, data_json) VALUES (?, ?)").bind(row.id, JSON.stringify(row)));
     await DB.batch(statements);
   }
   const saved = await DB.prepare("SELECT data_json FROM cargo_requests ORDER BY updated_at DESC").all<{ data_json: string }>();
-  const events = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events ORDER BY id DESC LIMIT 200").all<{ id: number; request_id: string; event_type: string; actor_role: string; details: string; created_at: string }>();
+  const events = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events ORDER BY id DESC LIMIT 200").all<AuditEntry>();
   return { requests: saved.results.map((row) => JSON.parse(row.data_json) as RequestData), events: events.results, canWrite: true };
 });
 
@@ -66,6 +68,6 @@ export const updateRequestWorkflow = createServerFn({ method: "POST" })
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
       DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(data.id, eventType, data.actorRole, data.note),
     ]);
-    const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first();
+    const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
     return { request: updated, event };
   });
