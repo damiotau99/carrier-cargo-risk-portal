@@ -86,7 +86,7 @@ function Portal() {
   async function handleWorkflow(id: string, action: "request_info" | "approve" | "reject", note: string) {
     try {
       const result = await updateRequestWorkflow({ data: { id, action, actorRole: role, note } });
-      const updated = result.request as RequestRow;
+      const updated = result.request as unknown as RequestRow;
       setRows(prev => prev.map(r => r.id === id ? updated : r)); setSelected(updated);
       setAuditEvents(prev => [result.event as AuditEntry, ...prev]);
       setNotice(action === "approve" ? "Заявка утверждена Approver и сохранена в D1." : action === "reject" ? "Заявка отклонена Approver и сохранена в D1." : "Запрос недостающих сведений записан в журнал.");
