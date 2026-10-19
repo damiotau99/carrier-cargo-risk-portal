@@ -32,7 +32,7 @@
   // Non-secret identity for local dev/build; the deploy sets the real values.
   // SECRETS (e.g. the fnf token) are NEVER here and NEVER in the Worker — the
   // platform Outbound Worker injects them on server-side egress.
-  "vars": { "HF_ENV": "dev", "APP_SLUG": "app-slug-placeholder", "LOCAL_DEMO_WRITES": "true" },
+  "vars": { "HF_ENV": "dev", "APP_ENV": "demo", "APP_SLUG": "app-slug-placeholder", "LOCAL_DEMO_WRITES": "true" },
   "d1_databases": [
     { "binding": "DB", "database_name": "carrier-cargo-risk-demo", "database_id": "00000000-0000-0000-0000-000000000000" }
   ]

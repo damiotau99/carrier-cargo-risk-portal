@@ -23,6 +23,7 @@ type AppEnv = {
   // .fetch(). See skills/containers.md.
   CONTAINER?: DurableObjectNamespace;
   HF_ENV?: string;
+  APP_ENV?: string;
   APP_SLUG?: string;
   LOCAL_DEMO_WRITES?: string;
 };

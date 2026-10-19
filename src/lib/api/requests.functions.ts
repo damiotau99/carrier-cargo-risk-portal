@@ -12,8 +12,8 @@ const demoSeed: RequestData[] = [
 ];
 
 function demoWritesEnabled() {
-  const { DB, HF_ENV, LOCAL_DEMO_WRITES } = bindings();
-  return Boolean(DB && HF_ENV === "dev" && LOCAL_DEMO_WRITES === "true");
+  const { DB, APP_ENV, HF_ENV, LOCAL_DEMO_WRITES } = bindings();
+  return Boolean(DB && APP_ENV === "demo" && HF_ENV === "dev" && LOCAL_DEMO_WRITES === "true");
 }
 function requireDemoWrites() {
   const { DB } = bindings();
@@ -35,7 +35,7 @@ export const listRequests = createServerFn({ method: "GET" }).handler(async () =
 });
 
 export const saveRequest = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ request: z.record(z.string(), z.unknown()), actorRole: z.enum(["Spediteur", "Approver"]) }))
+  .validator(z.object({ request: z.record(z.string(), z.unknown()), actorRole: z.enum(["Spediteur", "Approver"]) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     if (data.actorRole !== "Spediteur") throw new Error("Заявку может создать или изменить только Spediteur.");
@@ -53,7 +53,7 @@ export const saveRequest = createServerFn({ method: "POST" })
   });
 
 export const updateRequestWorkflow = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ id: z.string().min(1), action: z.enum(["request_info", "approve", "reject"]), actorRole: z.enum(["Spediteur", "Approver"]), note: z.string().max(2000) }))
+  .validator(z.object({ id: z.string().min(1), action: z.enum(["request_info", "approve", "reject"]), actorRole: z.enum(["Spediteur", "Approver"]), note: z.string().max(2000) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     if (data.actorRole !== "Approver") throw new Error("Рассматривать, утверждать и отклонять заявки может только Approver.");
