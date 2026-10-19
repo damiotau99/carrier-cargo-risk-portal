@@ -14,12 +14,12 @@
   // uncomment the matching block in the OPT-IN INFRA section below.
   //
   // `name` must stay a valid Cloudflare name (lowercase + dashes, 3–63 chars).
-  "name": "app-slug-placeholder",
+  "name": "carrier-cargo-risk-portal",
 
   // The Worker entry is the TanStack Start SSR server bundle — `vite build`
   // emits dist/server/server.js (`export default { fetch }`). The deploy CI
   // rediscovers the real built entry and points `main` at it.
-  "main": "dist/server/server.js",
+  "main": "@tanstack/react-start/server-entry",
   "compatibility_date": "2025-05-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
@@ -29,12 +29,6 @@
   // index.html ships, so "/" never matches an asset). Do NOT set
   // run_worker_first:true — that makes the Worker intercept /assets/* and 404
   // them (the SSR handler has no asset route).
-  "assets": {
-    "directory": "./dist/client",
-    "binding": "ASSETS",
-    "not_found_handling": "none"
-  },
-
   // Non-secret identity for local dev/build; the deploy sets the real values.
   // SECRETS (e.g. the fnf token) are NEVER here and NEVER in the Worker — the
   // platform Outbound Worker injects them on server-side egress.
