@@ -8,7 +8,7 @@ const ICONS_SHIM = fileURLToPath(
 
 export default defineConfig({
   resolve: {
-    alias: [{ find: /^@higgsfield-ai\\/icons(\\/.*)?$/, replacement: ICONS_SHIM }],
+    alias: [{ find: '@higgsfield-ai/icons', replacement: ICONS_SHIM }],
   },
   plugins: [
     svgr({
@@ -48,7 +48,7 @@ export default defineConfig({
           },
           server: {
             deps: {
-              inline: [/use-sync-external-store/, /@base-ui\/react/],
+              inline: [/use-sync-external-store/, /@base-ui\\/react/],
             },
           },
         },
