@@ -1,6 +1,23 @@
 import { defineConfig } from 'vitest/config'
+import svgr from 'vite-plugin-svgr'
+import { fileURLToPath } from 'node:url'
+
+const ICONS_SHIM = fileURLToPath(
+  new URL('../../src/lib/quanta-material-icons.ts', import.meta.url),
+)
 
 export default defineConfig({
+  resolve: {
+    alias: [{ find: /^@higgsfield-ai\\/icons(\\/.*)?$/, replacement: ICONS_SHIM }],
+  },
+  plugins: [
+    svgr({
+      svgrOptions: {
+        icon: true,
+        svgProps: { fill: 'currentColor' },
+      },
+    }),
+  ],
   test: {
     projects: [
       {
