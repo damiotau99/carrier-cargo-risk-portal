@@ -35,7 +35,21 @@
   "vars": { "HF_ENV": "dev", "APP_ENV": "demo", "APP_SLUG": "app-slug-placeholder", "LOCAL_DEMO_WRITES": "true" },
   "d1_databases": [
     { "binding": "DB", "database_name": "carrier-cargo-risk-demo", "database_id": "00000000-0000-0000-0000-000000000000" }
-  ]
+  ],
+  "previews": {
+    "vars": {
+      "HF_ENV": "dev",
+      "APP_ENV": "demo",
+      "LOCAL_DEMO_WRITES": "true"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "carrier-cargo-risk-preview-db",
+        "database_id": "cbd8d826-ca30-423e-ab1c-4ad06c09de4c"
+      }
+    ]
+  }
 
   // ── OPT-IN INFRA (off by default) ────────────────────────────────
   // Declare the service in app.manifest.json; the deploy injects the real
@@ -63,6 +77,6 @@
   //   ],
   //
   // Durable Object — app.manifest.json "durableObject": "Rooms" → env.ROOMS; ALSO
-  // `export class Rooms extends DurableObject {…}` from src/server.ts so the class
+  // `export class Rooms extends DurableObject {…}` from `src/server.ts` so the class
   // ships. (Containers / code-sandboxes are not wired through the deploy path yet.)
 }
