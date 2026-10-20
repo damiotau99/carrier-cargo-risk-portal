@@ -35,11 +35,7 @@
   "vars": { "HF_ENV": "dev", "APP_ENV": "demo", "APP_SLUG": "app-slug-placeholder", "LOCAL_DEMO_WRITES": "true" },
   "d1_databases": [
     { "binding": "DB", "database_name": "carrier-cargo-risk-demo", "database_id": "00000000-0000-0000-0000-000000000000" }
-  ],
-  "r2_buckets": [
-    { "binding": "STORAGE", "bucket_name": "carrier-cargo-risk-demo-docs" }
-  ],
-  "previews": {
+  ],  "previews": {
     "vars": {
       "HF_ENV": "dev",
       "APP_ENV": "demo",
