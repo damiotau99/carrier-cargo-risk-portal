@@ -3,7 +3,9 @@ import { z } from "zod";
 
 import { bindings } from "../bindings.server";
 
-type RequestValue = string | number | boolean | string[] | undefined;
+type DocumentMeta = { id: string; name: string; contentType: string; size: number };
+type DemoActor = "Spediteur" | "Approver" | "Admin";
+type RequestValue = string | number | boolean | string[] | DocumentMeta[] | undefined;
 type RequestData = { id: string; status?: string; approverNote?: string; [key: string]: RequestValue };
 type AuditEntry = { id: number; request_id: string; event_type: string; actor_role: string; details: string; created_at: string };
 const demoSeed: RequestData[] = [
@@ -43,7 +45,9 @@ export const saveRequest = createServerFn({ method: "POST" })
     const existing = id ? await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(id).first<{ data_json: string }>() : null;
     const previous = existing ? JSON.parse(existing.data_json) as RequestData : null;
     if (previous && ["Утверждено", "Отклонено"].includes(String(previous.status))) throw new Error("Решённую заявку нельзя редактировать.");
-    const request = { ...data.request, id: id || `DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, status: previous?.status === "Недостающие сведения" ? "На согласовании" : previous?.status || "На согласовании", createdByRole: previous?.createdByRole || "Spediteur", approverNote: previous?.status === "Недостающие сведения" ? "" : previous?.approverNote || "", date: new Date().toISOString() } as RequestData;
+    const lafRequested = data.request.lafRequested === true;
+    const processStatus = lafRequested ? "08.5 LAF for Manager approval!" : "01. For verification";
+    const request = { ...data.request, id: id || `DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, status: previous?.status === "Недостающие сведения" ? "На согласовании" : previous?.status || "На согласовании", createdByRole: previous?.createdByRole || "Spediteur", approverNote: previous?.status === "Недостающие сведения" ? "" : previous?.approverNote || "", managerApproval: false, processStatus, lafRequested, documents: previous?.documents || [], date: new Date().toISOString() } as RequestData;
     const eventType = previous ? "Заявка изменена" : "Заявка создана и отправлена на согласование";
     await DB.batch([
       DB.prepare("INSERT INTO cargo_requests (id, data_json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json, updated_at = datetime('now')").bind(request.id, JSON.stringify(request)),
@@ -61,6 +65,7 @@ export const updateRequestWorkflow = createServerFn({ method: "POST" })
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
     if (request.status !== "На согласовании") throw new Error("Решение доступно только по заявке на согласовании.");
+    if (data.action === "approve" && request.managerApproval !== true) throw new Error("Заявку нельзя утвердить без отметки Manager Approval.");
     const status = data.action === "approve" ? "Утверждено" : data.action === "reject" ? "Отклонено" : "Недостающие сведения";
     const eventType = data.action === "approve" ? "Approver утвердил заявку" : data.action === "reject" ? "Approver отклонил заявку" : "Approver запросил недостающие сведения";
     const updated = { ...request, status, approverNote: data.note, decisionByRole: "Approver", decisionAt: new Date().toISOString() };
@@ -90,4 +95,90 @@ export const updateAdminReviewFields = createServerFn({ method: "POST" })
     ]);
     const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
     return { request: updated, event };
+  });
+
+const allowedCarrierCategories = ["Не определена", "A1 — постоянный партнёр", "A2 — действующий нерегулярный перевозчик", "A3 — заблокирован / долго не работал", "B1 — крупный новый перевозчик", "B2 — средний стабильный перевозчик", "B3 — небольшой / недавно созданный перевозчик"] as const;
+const allowedAbonaStatuses = ["Ещё не проверено", "Есть в ABONA", "Нет в ABONA"] as const;
+
+export const updateCarrierFields = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]), abonaStatus: z.enum(allowedAbonaStatuses), carrierCategory: z.enum(allowedCarrierCategories) }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
+    if (!found) throw new Error("Заявка не найдена.");
+    const request = JSON.parse(found.data_json) as RequestData;
+    const changed = request.abonaStatus !== data.abonaStatus || request.carrierCategory !== data.carrierCategory;
+    const updated = { ...request, abonaStatus: data.abonaStatus, carrierCategory: data.carrierCategory, managerApproval: changed ? false : request.managerApproval === true, processStatus: changed ? (request.lafRequested === true ? "08.5 LAF for Manager approval!" : "01. For verification") : request.processStatus };
+    await DB.batch([
+      DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
+      DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)")
+        .bind(data.id, "Изменены ABONA и категория перевозчика", data.actorRole, JSON.stringify({ abonaStatus: data.abonaStatus, carrierCategory: data.carrierCategory, managerApprovalReset: changed })),
+    ]);
+    const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
+    return { request: updated, event };
+  });
+
+function requireDemoStorage() {
+  const { DB, STORAGE } = bindings();
+  if (!demoWritesEnabled() || !DB || !STORAGE) throw new Error("Файловое хранилище включено только в демонстрационной среде.");
+  return { DB, STORAGE };
+}
+const maxDocumentBytes = 8 * 1024 * 1024;
+const documentTypes: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+function decodeBase64(value: string) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+function encodeBase64(bytes: Uint8Array) {
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  return btoa(binary);
+}
+
+export const uploadRequestDocument = createServerFn({ method: "POST" })
+  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), base64: z.string().max(11_184_812) }))
+  .handler(async ({ data }) => {
+    const { DB, STORAGE } = requireDemoStorage();
+    const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.requestId).first<{ data_json: string }>();
+    if (!found) throw new Error("Сначала сохраните заявку, затем прикрепите документы.");
+    const request = JSON.parse(found.data_json) as RequestData;
+    if (["Утверждено", "Отклонено"].includes(String(request.status))) throw new Error("К решённой заявке нельзя добавлять документы.");
+    const safeName = data.name.replace(/[\\/]/g, "_").replace(/[\u0000-\u001f]/g, "");
+    const extension = safeName.split(".").pop()?.toLowerCase() || "";
+    const contentType = documentTypes[extension];
+    if (!contentType) throw new Error("Поддерживаются только PDF, PNG, JPG, DOC и DOCX.");
+    const bytes = decodeBase64(data.base64);
+    if (!bytes.length || bytes.byteLength > maxDocumentBytes) throw new Error("Каждый файл должен быть не пустым и не больше 8 МБ.");
+    const id = crypto.randomUUID();
+    const key = `demo-requests/${encodeURIComponent(data.requestId)}/${id}`;
+    await STORAGE.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { requestId: data.requestId, originalName: safeName } });
+    const document: DocumentMeta = { id, name: safeName, contentType, size: bytes.byteLength };
+    const documents = [...(Array.isArray(request.documents) ? request.documents as unknown as DocumentMeta[] : []), document];
+    const attachments = [...(Array.isArray(request.attachments) ? request.attachments as unknown as string[] : []), safeName];
+    const updated = { ...request, documents, attachments, managerApproval: false, processStatus: request.lafRequested === true ? "08.5 LAF for Manager approval!" : "01. For verification" } as RequestData;
+    await DB.batch([
+      DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.requestId),
+      DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)")
+        .bind(data.requestId, "Загружен документ", data.actorRole, JSON.stringify({ name: safeName, size: bytes.byteLength, contentType })),
+    ]);
+    return { request: updated, document };
+  });
+
+export const downloadRequestDocument = createServerFn({ method: "POST" })
+  .validator(z.object({ requestId: z.string().min(1).max(100), documentId: z.string().uuid(), actorRole: z.enum(["Approver", "Admin"]) }))
+  .handler(async ({ data }) => {
+    const { DB, STORAGE } = requireDemoStorage();
+    if (!["Approver", "Admin"].includes(data.actorRole)) throw new Error("Скачивать документы для ручной проверки могут только Approver и Manager.");
+    const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.requestId).first<{ data_json: string }>();
+    if (!found) throw new Error("Заявка не найдена.");
+    const request = JSON.parse(found.data_json) as RequestData;
+    const documents = Array.isArray(request.documents) ? request.documents as unknown as DocumentMeta[] : [];
+    const document = documents.find(item => item.id === data.documentId);
+    if (!document) throw new Error("Документ не найден в этой заявке.");
+    const key = `demo-requests/${encodeURIComponent(data.requestId)}/${document.id}`;
+    const object = await STORAGE.get(key);
+    if (!object) throw new Error("Файл отсутствует в демонстрационном хранилище.");
+    return { file: { name: document.name, contentType: document.contentType, base64: encodeBase64(new Uint8Array(await object.arrayBuffer())) } };
   });
