@@ -118,12 +118,7 @@ export const updateCarrierFields = createServerFn({ method: "POST" })
     return { request: updated, event };
   });
 
-function requireDemoStorage() {
-  const { DB, STORAGE } = bindings();
-  if (!demoWritesEnabled() || !DB || !STORAGE) throw new Error("Файловое хранилище включено только в демонстрационной среде.");
-  return { DB, STORAGE };
-}
-const maxDocumentBytes = 8 * 1024 * 1024;
+const maxDocumentBytes = 1024 * 1024;
 const documentTypes: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
 function decodeBase64(value: string) {
   const binary = atob(value);
@@ -138,27 +133,27 @@ function encodeBase64(bytes: Uint8Array) {
 }
 
 export const uploadRequestDocument = createServerFn({ method: "POST" })
-  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), base64: z.string().max(11_184_812) }))
+  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), base64: z.string().max(1_398_104) }))
   .handler(async ({ data }) => {
-    const { DB, STORAGE } = requireDemoStorage();
+    const DB = requireDemoWrites();
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.requestId).first<{ data_json: string }>();
     if (!found) throw new Error("Сначала сохраните заявку, затем прикрепите документы.");
     const request = JSON.parse(found.data_json) as RequestData;
     if (["Утверждено", "Отклонено"].includes(String(request.status))) throw new Error("К решённой заявке нельзя добавлять документы.");
-    const safeName = data.name.replace(/[\\/]/g, "_").replace(/[\u0000-\u001f]/g, "");
+    const safeName = data.name.replace(/[\\/]/g, "_").replace(/[\\u0000-\\u001f]/g, "");
     const extension = safeName.split(".").pop()?.toLowerCase() || "";
     const contentType = documentTypes[extension];
     if (!contentType) throw new Error("Поддерживаются только PDF, PNG, JPG, DOC и DOCX.");
     const bytes = decodeBase64(data.base64);
-    if (!bytes.length || bytes.byteLength > maxDocumentBytes) throw new Error("Каждый файл должен быть не пустым и не больше 8 МБ.");
+    if (!bytes.length || bytes.byteLength > maxDocumentBytes) throw new Error("Каждый файл должен быть не пустым и не больше 1 МБ.");
     const id = crypto.randomUUID();
-    const key = `demo-requests/${encodeURIComponent(data.requestId)}/${id}`;
-    await STORAGE.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { requestId: data.requestId, originalName: safeName } });
     const document: DocumentMeta = { id, name: safeName, contentType, size: bytes.byteLength };
     const documents = [...(Array.isArray(request.documents) ? request.documents as unknown as DocumentMeta[] : []), document];
     const attachments = [...(Array.isArray(request.attachments) ? request.attachments as unknown as string[] : []), safeName];
     const updated = { ...request, documents, attachments, managerApproval: false, processStatus: request.lafRequested === true ? "08.5 LAF for Manager approval!" : "01. For verification" } as RequestData;
     await DB.batch([
+      DB.prepare("INSERT INTO cargo_documents (id, request_id, original_name, content_type, size_bytes, base64_data) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(id, data.requestId, safeName, contentType, bytes.byteLength, encodeBase64(bytes)),
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.requestId),
       DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)")
         .bind(data.requestId, "Загружен документ", data.actorRole, JSON.stringify({ name: safeName, size: bytes.byteLength, contentType })),
@@ -169,7 +164,7 @@ export const uploadRequestDocument = createServerFn({ method: "POST" })
 export const downloadRequestDocument = createServerFn({ method: "POST" })
   .validator(z.object({ requestId: z.string().min(1).max(100), documentId: z.string().uuid(), actorRole: z.enum(["Approver", "Admin"]) }))
   .handler(async ({ data }) => {
-    const { DB, STORAGE } = requireDemoStorage();
+    const DB = requireDemoWrites();
     if (!["Approver", "Admin"].includes(data.actorRole)) throw new Error("Скачивать документы для ручной проверки могут только Approver и Manager.");
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.requestId).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
@@ -177,8 +172,7 @@ export const downloadRequestDocument = createServerFn({ method: "POST" })
     const documents = Array.isArray(request.documents) ? request.documents as unknown as DocumentMeta[] : [];
     const document = documents.find(item => item.id === data.documentId);
     if (!document) throw new Error("Документ не найден в этой заявке.");
-    const key = `demo-requests/${encodeURIComponent(data.requestId)}/${document.id}`;
-    const object = await STORAGE.get(key);
-    if (!object) throw new Error("Файл отсутствует в демонстрационном хранилище.");
-    return { file: { name: document.name, contentType: document.contentType, base64: encodeBase64(new Uint8Array(await object.arrayBuffer())) } };
+    const stored = await DB.prepare("SELECT base64_data FROM cargo_documents WHERE id = ? AND request_id = ?").bind(document.id, data.requestId).first<{ base64_data: string }>();
+    if (!stored) throw new Error("Файл отсутствует в демонстрационном хранилище.");
+    return { file: { name: document.name, contentType: document.contentType, base64: stored.base64_data } };
   });
