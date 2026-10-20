@@ -140,7 +140,7 @@ export const uploadRequestDocument = createServerFn({ method: "POST" })
     if (!found) throw new Error("Сначала сохраните заявку, затем прикрепите документы.");
     const request = JSON.parse(found.data_json) as RequestData;
     if (["Утверждено", "Отклонено"].includes(String(request.status))) throw new Error("К решённой заявке нельзя добавлять документы.");
-    const safeName = data.name.replace(/[\\/]/g, "_").replace(/[\\u0000-\\u001f]/g, "");
+    const safeName = data.name.replace(/[\\/]/g, "_").replace(/[\x00-\x1f\x7f]/g, "");
     const extension = safeName.split(".").pop()?.toLowerCase() || "";
     const contentType = documentTypes[extension];
     if (!contentType) throw new Error("Поддерживаются только PDF, PNG, JPG, DOC и DOCX.");
