@@ -90,6 +90,7 @@ function Portal() {
     }
   }
   async function handleWorkflow(id: string, action: "request_info" | "approve" | "reject", note: string) {
+    if (role !== "Approver") { setNotice("Только Approver может принимать решения по заявке."); return; }
     try {
       const result = await updateRequestWorkflow({ data: { id, action, actorRole: role, note } });
       const updated = result.request as unknown as RequestRow;
