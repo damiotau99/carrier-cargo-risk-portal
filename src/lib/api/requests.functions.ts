@@ -71,3 +71,23 @@ export const updateRequestWorkflow = createServerFn({ method: "POST" })
     const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
     return { request: updated, event };
   });
+
+const adminReviewStatuses = ["01. For verification", "02. Positive", "03. Negative (no CAF available)", "04. No CMR Insurance (update and send back)", "05. No License (update and send back)", "06. Missing Info (update and send back)", "07. No email (please update)", "08. Processing", "08.5 LAF for Manager approval!", "09. Added to Abona", "10. Closed", "11. Run HBot", "12. WARNING: FAKE CARRIER", "13. Missing Copy of Payment"] as const;
+
+export const updateAdminReviewFields = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().min(1), actorRole: z.literal("Admin"), managerApproval: z.boolean(), processStatus: z.enum(adminReviewStatuses) }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    if (data.actorRole !== "Admin") throw new Error("Поля Manager Approval и статус проверки может менять только Admin / Manager Approver.");
+    const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
+    if (!found) throw new Error("Заявка не найдена.");
+    const request = JSON.parse(found.data_json) as RequestData;
+    const updated = { ...request, managerApproval: data.managerApproval, processStatus: data.processStatus };
+    await DB.batch([
+      DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
+      DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)")
+        .bind(data.id, "Admin обновил Manager Approval и статус проверки", data.actorRole, JSON.stringify({ managerApproval: data.managerApproval, processStatus: data.processStatus })),
+    ]);
+    const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
+    return { request: updated, event };
+  });
