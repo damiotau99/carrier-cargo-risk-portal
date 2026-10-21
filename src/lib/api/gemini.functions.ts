@@ -20,6 +20,79 @@ const reviewInput = z.object({
 const allowedTypes = new Set(["application/pdf", "image/png", "image/jpeg"]);
 const maxTotalBytes = 3 * 1024 * 1024;
 const maxFiles = 4;
+const geminiRetryable = (status: number) => status === 408 || status === 429 || status >= 500;
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function fetchGeminiWithRetry(url: string, init: RequestInit, attempts = 4): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const response = await fetch(url, init);
+      if (!geminiRetryable(response.status) || attempt === attempts - 1) return response;
+      const retryAfter = Number(response.headers.get("retry-after"));
+      const backoff = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(retryAfter * 1000, 8000)
+        : Math.min(1000 * 2 ** attempt + Math.random() * 500, 8000);
+      await wait(backoff);
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts - 1) throw error;
+      await wait(Math.min(1000 * 2 ** attempt + Math.random() * 500, 8000));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Gemini недоступен.");
+}
+
+type GeminiUploadedFile = { name: string; uri: string; mimeType: string };
+
+async function uploadGeminiPdf(apiKey: string, name: string, base64: string): Promise<GeminiUploadedFile> {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+
+  const start = await fetchGeminiWithRetry("https://generativelanguage.googleapis.com/upload/v1beta/files", {
+    method: "POST",
+    headers: {
+      "x-goog-api-key": apiKey,
+      "X-Goog-Upload-Protocol": "resumable",
+      "X-Goog-Upload-Command": "start",
+      "X-Goog-Upload-Header-Content-Length": String(bytes.byteLength),
+      "X-Goog-Upload-Header-Content-Type": "application/pdf",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ file: { display_name: name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) } }),
+  });
+  if (!start.ok) throw new Error(`Gemini Files API не начал загрузку PDF (HTTP ${start.status}).`);
+  const uploadUrl = start.headers.get("x-goog-upload-url");
+  if (!uploadUrl) throw new Error("Gemini Files API не вернул адрес загрузки PDF.");
+
+  const uploaded = await fetch(uploadUrl, {
+    method: "POST",
+    headers: {
+      "X-Goog-Upload-Offset": "0",
+      "X-Goog-Upload-Command": "upload, finalize",
+      "content-type": "application/pdf",
+    },
+    body: bytes,
+  });
+  if (!uploaded.ok) throw new Error(`Gemini Files API не сохранил PDF (HTTP ${uploaded.status}).`);
+  const payload = await uploaded.json() as { file?: { name?: string; uri?: string; mimeType?: string; state?: string } };
+  const file = payload.file;
+  if (!file?.name || !file.uri) throw new Error("Gemini Files API вернул неполные данные PDF.");
+  return { name: file.name, uri: file.uri, mimeType: file.mimeType || "application/pdf" };
+}
+
+async function deleteGeminiFile(apiKey: string, name: string): Promise<void> {
+  try {
+    await fetch(`https://generativelanguage.googleapis.com/v1beta/${name.split("/").map(encodeURIComponent).join("/")}`, {
+      method: "DELETE",
+      headers: { "x-goog-api-key": apiKey },
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    // Gemini automatically deletes uploaded files after 48 hours.
+  }
+}
 
 export const reviewCarrierDocumentsWithGemini = createServerFn({ method: "POST" })
   .validator(reviewInput)
@@ -55,10 +128,9 @@ export const reviewCarrierDocumentsWithGemini = createServerFn({ method: "POST" 
     const parts: Array<Record<string, unknown>> = [{
       text: [
         "Ты выполняешь первичную проверку документов перевозчика для сотрудника отдела перевозок.",
-        "Извлеки конкретные поля и сравни их с данными заявки. Не делай юридических выводов и не подтверждай подлинность документа.",
-        "Проверь наличие и читаемость страхового полиса CMR/ответственности перевозчика, срок действия на сегодня, имя застрахованной компании, страховой лимит и валюту, номер полиса; водительскую/транспортную лицензию, если она приложена; соответствие юридического имени и страны компании заявке; совпадение госномеров ТС из документов с заявкой.",
-        "Для каждого вывода укажи документ и страницу (если страницы видны) и короткий дословный фрагмент как доказательство. Если этого нельзя уверенно прочитать, ставь status=manual_check и объясни почему. Отсутствие документа не равно недействительности.",
-        "Верни только JSON с ключами overall (pass|review|fail|manual_check), summary, checks (массив объектов с name,status,document,page,evidence,details), missingDocuments (строки), manualChecks (строки). status допускает pass|mismatch|expired|missing|unreadable|manual_check. Не выдумывай поля, даты, лицензии и факты.",
+        "Проверь документы непосредственно по их содержимому и сопоставь с заявкой: читаемость, название и страна компании, номера ТС, страховой полис CMR/ответственности, срок действия, страховой лимит и валюта, лицензия если приложена.",
+        "Для каждого вывода укажи документ, страницу и короткий дословный фрагмент как доказательство. Непонятное помечай manual_check. Не подтверждай подлинность и не делай юридических выводов; отсутствие документа не равно недействительности.",
+        "Верни только JSON с ключами overall (pass|review|fail|manual_check), summary, checks (массив объектов с name,status,document,page,evidence,details), missingDocuments (строки), manualChecks (строки). status допускает pass|mismatch|expired|missing|unreadable|manual_check. Не выдумывай данные.",
         "Данные заявки: " + JSON.stringify({
           company: request.company || "не указано",
           country: request.country || "не указано",
@@ -69,13 +141,7 @@ export const reviewCarrierDocumentsWithGemini = createServerFn({ method: "POST" 
         }),
       ].join("\n"),
     }];
-    for (const file of supported) {
-      const stored = await DB.prepare("SELECT base64_data FROM cargo_documents WHERE id = ? AND request_id = ?")
-        .bind(file.id, data.requestId).first<StoredDocument>();
-      if (!stored) throw new Error(`Файл «${file.name}» отсутствует в демо-хранилище.`);
-      parts.push({ text: `Файл для анализа: ${file.name}` });
-      parts.push({ inlineData: { mimeType: file.contentType, data: stored.base64_data } });
-    }
+    const uploadedGeminiFiles: GeminiUploadedFile[] = [];
 
     await DB.prepare(
       "INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)",
@@ -83,11 +149,26 @@ export const reviewCarrierDocumentsWithGemini = createServerFn({ method: "POST" 
       documents: supported.map(file => file.name),
       unsupported,
       disclosure: "Approver/Admin explicitly started transmission of selected documents to Google Gemini.",
+      largePdfTransport: "Gemini Files API for PDFs over 1 MiB; uploaded files are deleted after analysis when possible.",
     })).run();
 
     let response: Response | undefined;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      response = await fetch(
+    try {
+      for (const file of supported) {
+        const stored = await DB.prepare("SELECT base64_data FROM cargo_documents WHERE id = ? AND request_id = ?")
+          .bind(file.id, data.requestId).first<StoredDocument>();
+        if (!stored) throw new Error(`Файл «${file.name}» отсутствует в демо-хранилище.`);
+        parts.push({ text: `Файл для анализа: ${file.name}` });
+        if (file.contentType === "application/pdf" && file.size >= 1024 * 1024) {
+          const uploaded = await uploadGeminiPdf(GEMINI_API_KEY, file.name, stored.base64_data);
+          uploadedGeminiFiles.push(uploaded);
+          parts.push({ fileData: { mimeType: uploaded.mimeType, fileUri: uploaded.uri } });
+        } else {
+          parts.push({ inlineData: { mimeType: file.contentType, data: stored.base64_data } });
+        }
+      }
+
+      response = await fetchGeminiWithRetry(
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         {
           method: "POST",
@@ -100,8 +181,8 @@ export const reviewCarrierDocumentsWithGemini = createServerFn({ method: "POST" 
           signal: AbortSignal.timeout(55000),
         },
       );
-      if (response.status < 500 || attempt === 2) break;
-      await new Promise(resolve => setTimeout(resolve, 800 * (attempt + 1)));
+    } finally {
+      await Promise.all(uploadedGeminiFiles.map(file => deleteGeminiFile(GEMINI_API_KEY, file.name)));
     }
     if (!response) throw new Error("Не удалось связаться с Gemini.");
 
@@ -109,8 +190,8 @@ export const reviewCarrierDocumentsWithGemini = createServerFn({ method: "POST" 
       if (response.status === 400 || response.status === 404) throw new Error(`Gemini отклонил запрос или модель (HTTP ${response.status}).`);
       if (response.status === 401) throw new Error("Google Gemini не принял API-ключ (HTTP 401).");
       if (response.status === 403) throw new Error("Gemini запретил доступ (HTTP 403). Проверьте включение API и ограничения ключа.");
-      if (response.status === 429) throw new Error("Gemini достиг лимита запросов или квоты (HTTP 429). Повторите позже.");
-      if (response.status >= 500) throw new Error(`Gemini не ответил после трёх попыток (HTTP ${response.status}). Сохраните заявку и запустите проверку позже.`);
+      if (response.status === 429) throw new Error("Gemini достиг лимита запросов или квоты (HTTP 429) после повторных попыток. Повторите позже.");
+      if (response.status >= 500) throw new Error(`Gemini временно недоступен (HTTP ${response.status}) после повторных попыток. Сохраните заявку и повторите позже.`);
       throw new Error(`Проверка Gemini завершилась ошибкой (HTTP ${response.status}).`);
     }
     const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
