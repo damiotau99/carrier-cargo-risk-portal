@@ -88,7 +88,7 @@ function Portal() {
   const [currency, setCurrency] = useState("EUR");
   const [busy, setBusy] = useState(false);
   const [checkedRow, setCheckedRow] = useState("CR-2026-0148");
-  useEffect(() => { void listRequests().then(result => { setCanWrite(result.canWrite); if (result.requests.length) setRows(result.requests as RequestRow[]); setAuditEvents(result.events as AuditEntry[]); }).catch(() => setCanWrite(false)); }, []);
+  useEffect(() => { void listRequests().then(result => { setCanWrite(result.canWrite); if (result.requests.length) setRows(result.requests as unknown as RequestRow[]); setAuditEvents(result.events as AuditEntry[]); }).catch(() => setCanWrite(false)); }, []);
   useEffect(() => {
     if (!canWrite) return;
     const id = localStorage.getItem("carrier-demo-user-id");
