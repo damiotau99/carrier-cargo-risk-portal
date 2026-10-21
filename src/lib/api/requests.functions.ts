@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { bindings } from "../bindings.server";
 
-type DocumentMeta = { id: string; name: string; contentType: string; size: number };
+type DocumentMeta = { id: string; name: string; contentType: string; size: number; category?: "license" | "insurance_payment" | "caf" };
 type DemoActor = "Spediteur" | "Approver" | "Admin";
 type VatCheck = { status: "valid" | "invalid" | "unavailable"; countryCode: string; vatNumber: string; checkedAt: string; requestDate?: string; requestIdentifier?: string; name?: string; address?: string; message?: string };
 type RequestValue = string | number | boolean | string[] | DocumentMeta[] | VatCheck | undefined;
@@ -211,7 +211,7 @@ function encodeBase64(bytes: Uint8Array) {
 }
 
 export const uploadRequestDocument = createServerFn({ method: "POST" })
-  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), base64: z.string().max(1_398_104) }))
+  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), category: z.enum(["license", "insurance_payment", "caf"]), base64: z.string().max(1_398_104) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.requestId).first<{ data_json: string }>();
@@ -225,7 +225,7 @@ export const uploadRequestDocument = createServerFn({ method: "POST" })
     const bytes = decodeBase64(data.base64);
     if (!bytes.length || bytes.byteLength > maxDocumentBytes) throw new Error("Каждый файл должен быть не пустым и не больше 1 МБ.");
     const id = crypto.randomUUID();
-    const document: DocumentMeta = { id, name: safeName, contentType, size: bytes.byteLength };
+    const document: DocumentMeta = { id, name: safeName, contentType, size: bytes.byteLength, category: data.category };
     const documents = [...(Array.isArray(request.documents) ? request.documents as unknown as DocumentMeta[] : []), document];
     const attachments = [...(Array.isArray(request.attachments) ? request.attachments as unknown as string[] : []), safeName];
     const updated = { ...request, documents, attachments, managerApproval: false, processStatus: request.lafRequested === true ? "08.5 LAF for Manager approval!" : "01. For verification" } as RequestData;
