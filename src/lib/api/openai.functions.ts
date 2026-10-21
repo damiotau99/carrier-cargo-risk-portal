@@ -170,7 +170,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
       });
       if (![408, 429, 500, 502, 503, 504].includes(response.status) || attempt === 2) break;
       const err = await readError(response);
-      if (response.status === 429 && (err.code === "insufficient_quota" || /insufficient_quota|billing hard limit/i.test(err.message))) break;
+      if (response.status === 429 && (err.code === "insufficient_quota" || err.code === "credit_balance_exhausted" || /insufficient_quota|credit_balance_exhausted|billing hard limit|spend_limit_exceeded/i.test(err.message))) break;
       await wait(1000 * (attempt + 1));
     }
     if (!response) throw new Error("Не удалось связаться с OpenAI. Заявка и документы сохранены.");
@@ -179,7 +179,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
       const suffix = detail.message ? ` Подробности OpenAI: ${detail.message}` : "";
       if (response.status === 401) throw new Error(`OpenAI не принял API-ключ (HTTP 401). Проверьте секрет OPENAI_API_KEY в Cloudflare Preview.${suffix}`);
       if (response.status === 403) throw new Error(`OpenAI запретил доступ к модели или проекту (HTTP 403).${suffix}`);
-      if (response.status === 429 && (detail.code === "insufficient_quota" || /insufficient_quota|billing hard limit/i.test(detail.message))) {
+      if (response.status === 429 && (detail.code === "insufficient_quota" || detail.code === "credit_balance_exhausted" || /insufficient_quota|credit_balance_exhausted|billing hard limit|spend_limit_exceeded/i.test(detail.message))) {
         throw new Error(`У API OpenAI нет доступного баланса или достигнут лимит расходов (HTTP 429). Проверьте биллинг API.${suffix}`);
       }
       if (response.status === 429) throw new Error(`OpenAI ограничил частоту запросов (HTTP 429). Подождите и повторите.${suffix}`);
