@@ -39,7 +39,7 @@ export const listRequests = createServerFn({ method: "GET" }).handler(async () =
 
 const viesMemberStates = new Set(["AT","BE","BG","CY","CZ","DE","DK","EE","EL","ES","FI","FR","HR","HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK","XI"]);
 export const checkVatWithVies = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]) }))
+  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Approver", "Admin"]) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
