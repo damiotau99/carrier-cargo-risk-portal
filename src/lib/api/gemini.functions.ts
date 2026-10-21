@@ -94,9 +94,23 @@ export const reviewRiskWithGemini = createServerFn({ method: "POST" })
     );
 
     if (!response.ok) {
-      // Do not return Google's raw error body: it may disclose configuration details.
-      if (response.status === 429) throw new Error("Gemini временно достиг лимита запросов. Попробуйте позже.");
-      throw new Error("Gemini не смог сформировать подсказку. Проверьте ключ и доступность модели.");
+      // Keep the API key and Google's raw error payload out of the browser response.
+      if (response.status === 400 || response.status === 404) {
+        throw new Error("Google Gemini отклонил формат запроса или модель (HTTP " + response.status + ").");
+      }
+      if (response.status === 401) {
+        throw new Error("Google Gemini не принял API-ключ (HTTP 401). Проверьте значение секрета GEMINI_API_KEY.");
+      }
+      if (response.status === 403) {
+        throw new Error("Google Gemini запретил доступ (HTTP 403). Проверьте ограничения ключа и включён ли Gemini API в проекте Google.");
+      }
+      if (response.status === 429) {
+        throw new Error("Gemini временно достиг лимита запросов или квоты (HTTP 429). Попробуйте позже.");
+      }
+      if (response.status >= 500) {
+        throw new Error("Сервис Google Gemini временно недоступен (HTTP " + response.status + ").");
+      }
+      throw new Error("Запрос к Google Gemini завершился ошибкой (HTTP " + response.status + ").");
     }
 
     const payload = await response.json() as {
