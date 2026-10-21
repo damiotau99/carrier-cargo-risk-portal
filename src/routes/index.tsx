@@ -315,6 +315,8 @@ function AssessmentDetail({row,onClose,onEdit,role,canWrite,onWorkflow,onAdminUp
   useEffect(() => { setGeminiSummary(""); setGeminiError(""); }, [row.id]);
   async function runGeminiReview() {
     setGeminiLoading(true);
+    // Clear prior success so a failed retry cannot display stale advice as current.
+    setGeminiSummary("");
     setGeminiError("");
     try {
       const result = await reviewRiskWithGemini({ data: {
