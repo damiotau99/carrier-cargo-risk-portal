@@ -176,15 +176,15 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
     if (!response) throw new Error("Не удалось связаться с OpenAI. Заявка и документы сохранены.");
     if (!response.ok) {
       const detail = await readError(response);
-      const suffix = detail.message ? ` Подробности OpenAI: ${detail.message}` : "";
-      if (response.status === 401) throw new Error(`OpenAI не принял API-ключ (HTTP 401). Проверьте секрет OPENAI_API_KEY в Cloudflare Preview.${suffix}`);
-      if (response.status === 403) throw new Error(`OpenAI запретил доступ к модели или проекту (HTTP 403).${suffix}`);
+
+      if (response.status === 401) throw new Error(`OpenAI не принял API-ключ (HTTP 401). Проверьте секрет OPENAI_API_KEY в Cloudflare Preview.`);
+      if (response.status === 403) throw new Error(`OpenAI запретил доступ к модели или проекту (HTTP 403).`);
       if (response.status === 429 && (detail.code === "insufficient_quota" || detail.code === "credit_balance_exhausted" || /insufficient_quota|credit_balance_exhausted|billing hard limit|spend_limit_exceeded/i.test(detail.message))) {
-        throw new Error(`У API OpenAI нет доступного баланса или достигнут лимит расходов (HTTP 429). Проверьте биллинг API.${suffix}`);
+        throw new Error(`У API OpenAI нет доступного баланса или достигнут лимит расходов (HTTP 429). Проверьте биллинг API.`);
       }
-      if (response.status === 429) throw new Error(`OpenAI ограничил частоту запросов (HTTP 429). Подождите и повторите.${suffix}`);
-      if (response.status >= 500) throw new Error(`OpenAI временно недоступен (HTTP ${response.status}). Повторите позже.${suffix}`);
-      throw new Error(`Проверка OpenAI завершилась ошибкой (HTTP ${response.status}).${suffix}`);
+      if (response.status === 429) throw new Error(`OpenAI ограничил частоту запросов (HTTP 429). Подождите и повторите.`);
+      if (response.status >= 500) throw new Error(`OpenAI временно недоступен (HTTP ${response.status}). Повторите позже.`);
+      throw new Error(`Проверка OpenAI завершилась ошибкой (HTTP ${response.status}).`);
     }
     const parsed = parseOutput(await response.json());
 
