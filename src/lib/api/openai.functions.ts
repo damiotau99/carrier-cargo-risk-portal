@@ -40,8 +40,8 @@ async function readError(response: Response) {
 function safeProviderMessage(message: string, apiKey: string) {
   return message
     .replaceAll(apiKey, "[ключ скрыт]")
-    .replace(/\\b(?:sk|key)_[a-zA-Z0-9_*-]{8,}\\b/g, "[ключ скрыт]")
-    .replace(/\\bBearer\\s+\\S+/gi, "Bearer [скрыт]")
+    .replace(/\b(?:sk|key)_[a-zA-Z0-9_*-]{8,}\b/g, "[ключ скрыт]")
+    .replace(/\bBearer\s+\S+/gi, "Bearer [скрыт]")
     .slice(0, 400);
 }
 
