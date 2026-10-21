@@ -26,6 +26,8 @@ type AppEnv = {
   APP_ENV?: string;
   APP_SLUG?: string;
   LOCAL_DEMO_WRITES?: string;
+  // Set only as a Cloudflare Worker secret in the preview environment.
+  GEMINI_API_KEY?: string;
 };
 
 export function bindings(): AppEnv {
