@@ -160,7 +160,7 @@ function Portal() {
     let savedRow: RequestRow | undefined;
     try {
       const saved = await saveRequest({ data: { request: row, actorRole: role } });
-      savedRow = saved.request as RequestRow;
+      savedRow = saved.request as unknown as RequestRow;
       setRows(prev => previous ? prev.map(r => r.id === savedRow!.id ? savedRow! : r) : [savedRow!, ...prev]);
       setSelected(savedRow); setCheckedRow(savedRow.id); setEditingId(savedRow.id);
       for (const file of files) {
