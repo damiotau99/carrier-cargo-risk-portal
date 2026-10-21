@@ -43,6 +43,44 @@ async function fetchGeminiWithRetry(url: string, init: RequestInit, attempts = 4
   throw lastError instanceof Error ? lastError : new Error("Gemini недоступен.");
 }
 
+function parseGeminiJson(raw: string): Record<string, unknown> {
+  const candidates = [raw.trim(), raw.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}\s*$/, "").trim()];
+  for (const candidate of candidates) {
+    try {
+      const value = JSON.parse(candidate) as unknown;
+      if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+    } catch {
+      // Try extracting the first complete JSON object from surrounding prose.
+    }
+  }
+
+  const candidate = candidates[1] || candidates[0];
+  const start = candidate.indexOf("{");
+  if (start >= 0) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < candidate.length; i++) {
+      const char = candidate[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === '"') inString = false;
+      } else if (char === '"') inString = true;
+      else if (char === "{") depth++;
+      else if (char === "}" && --depth === 0) {
+        try {
+          const value = JSON.parse(candidate.slice(start, i + 1)) as unknown;
+          if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+        } catch {
+          break;
+        }
+      }
+    }
+  }
+  throw new Error("Gemini ответил, но не вернул корректный JSON-отчёт. Проверьте ответ ещё раз; заявка и документы сохранены.");
+}
+
 async function geminiErrorDetail(response: Response): Promise<string> {
   try {
     const body = await response.clone().json() as { error?: { message?: unknown } };
@@ -135,9 +173,7 @@ export const reviewCarrierDocumentsWithGemini = createServerFn({ method: "POST" 
     const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
     const raw = payload.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim();
     if (!raw) throw new Error("Gemini вернул пустой результат.");
-    let parsed: Record<string, unknown>;
-    try { parsed = JSON.parse(raw) as Record<string, unknown>; }
-    catch { throw new Error("Gemini вернул ответ в неподдерживаемом формате. Запустите проверку ещё раз."); }
+    const parsed = parseGeminiJson(raw);
 
     const asTextList = (value: unknown) => Array.isArray(value)
       ? value.filter((item): item is string => typeof item === "string").slice(0, 20).map(item => item.slice(0, 500))
