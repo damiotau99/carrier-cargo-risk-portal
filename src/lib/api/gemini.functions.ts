@@ -113,12 +113,29 @@ export const reviewCarrierDocumentsWithGemini = createServerFn({ method: "POST" 
     try { parsed = JSON.parse(raw) as Record<string, unknown>; }
     catch { throw new Error("Gemini вернул ответ в неподдерживаемом формате. Запустите проверку ещё раз."); }
 
+    const asTextList = (value: unknown) => Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === "string").slice(0, 20).map(item => item.slice(0, 500))
+      : [];
+    const checks = Array.isArray(parsed.checks) ? parsed.checks.slice(0, 30).map(item => {
+      const check = item && typeof item === "object" ? item as Record<string, unknown> : {};
+      const safe = (value: unknown, limit = 600) => typeof value === "string" ? value.slice(0, limit) : "";
+      const status = ["pass", "mismatch", "expired", "missing", "unreadable", "manual_check"].includes(String(check.status))
+        ? String(check.status) : "manual_check";
+      return {
+        name: safe(check.name, 160) || "Пункт проверки",
+        status,
+        document: safe(check.document, 255),
+        page: typeof check.page === "string" || typeof check.page === "number" ? String(check.page).slice(0, 20) : "",
+        evidence: safe(check.evidence, 500),
+        details: safe(check.details, 800),
+      };
+    }) : [];
     const review = {
-      overall: ["pass", "review", "fail", "manual_check"].includes(String(parsed.overall)) ? parsed.overall : "manual_check",
+      overall: ["pass", "review", "fail", "manual_check"].includes(String(parsed.overall)) ? String(parsed.overall) : "manual_check",
       summary: typeof parsed.summary === "string" ? parsed.summary.slice(0, 1200) : "Результат требует ручной проверки.",
-      checks: Array.isArray(parsed.checks) ? parsed.checks.slice(0, 30) : [],
-      missingDocuments: Array.isArray(parsed.missingDocuments) ? parsed.missingDocuments.slice(0, 20) : [],
-      manualChecks: Array.isArray(parsed.manualChecks) ? parsed.manualChecks.slice(0, 20) : [],
+      checks,
+      missingDocuments: asTextList(parsed.missingDocuments),
+      manualChecks: asTextList(parsed.manualChecks),
       unsupportedDocuments: unsupported,
       documents: supported.map(file => file.name),
       model: "gemini-3.8-flash",
