@@ -87,7 +87,7 @@ export const updateAdminReviewFields = createServerFn({ method: "POST" })
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
-    const processStatus = data.managerApproval ? "01. For verification" : data.processStatus;
+    const processStatus = data.managerApproval ? "01.1 Approve - need added to ABONA" : data.processStatus;
     const updated = { ...request, managerApproval: data.managerApproval, processStatus };
     await DB.batch([
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
