@@ -18,3 +18,20 @@
 .vies-check-panel>strong{display:block}.vies-result{display:grid;justify-items:start;gap:7px;margin-top:12px;padding:11px;background:#fff;border:1px solid #e4e9f0;border-radius:7px;color:#53647a;font-size:11px;line-height:1.45}.vies-result small{color:#8995a5;font-size:10px}.vies-check-panel .secondary-btn{margin-top:2px}
 
 .gemini-advice{margin-top:14px;padding:15px;background:#fff;border:1px solid #dce7f4;border-radius:8px;color:#34465c}.gemini-advice-title{display:block;margin-bottom:12px;font-size:12px;color:#244d7d}.gemini-advice-section{padding:10px 0;border-top:1px solid #edf1f6}.gemini-advice-section h4{margin:0 0 6px;font-size:11px;color:#344a65}.gemini-advice-section ul{margin:0;padding-left:18px}.gemini-advice-section li{margin:4px 0;color:#65758b;font-size:11px;line-height:1.55;white-space:normal}.gemini-advice-section:first-of-type{border-top:0;padding-top:0}
+
+.document-ai-consent{display:flex;align-items:flex-start;gap:9px;margin:12px 0;padding:10px;background:#fff;border:1px solid #dce6f2;border-radius:7px;color:#52647b;font-size:11px;line-height:1.5}
+.document-ai-consent input{margin-top:2px;accent-color:#245f99;flex-shrink:0}
+.document-ai-panel>.secondary-btn{margin-top:5px}
+.document-ai-report{margin-top:14px;padding:14px;background:#fff;border:1px solid #dce7f4;border-radius:8px;color:#34465c}
+.document-ai-heading,.document-ai-check>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.document-ai-report>p,.document-ai-check p{font-size:11px;line-height:1.55;color:#53657c}
+.document-ai-report>section{padding-top:9px;border-top:1px solid #edf1f6}
+.document-ai-report h4{margin:5px 0;font-size:11px;color:#344a65}
+.document-ai-report ul{margin:5px 0;padding-left:18px}
+.document-ai-report li{margin:4px 0;color:#65758b;font-size:11px;line-height:1.5}
+.document-ai-check{padding:10px 0;border-top:1px solid #edf1f6}
+.document-ai-check>div strong{font-size:11px}
+.document-ai-check small,.document-ai-report>small{display:block;margin-top:5px;color:#7c8b9f;font-size:10px}
+.document-ai-check blockquote{margin:7px 0;padding:7px 10px;background:#f5f8fc;border-left:3px solid #90abc9;color:#5d6e84;font-size:10px}
+.document-ai-caveat{margin-top:10px;padding:9px;background:#fff8e8;border-radius:6px;color:#79613b;font-size:10px;line-height:1.5}
+@media(max-width:720px){.document-ai-heading,.document-ai-check>div{align-items:flex-start;flex-direction:column}}
