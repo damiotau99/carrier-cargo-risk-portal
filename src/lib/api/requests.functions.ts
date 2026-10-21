@@ -87,11 +87,33 @@ export const updateAdminReviewFields = createServerFn({ method: "POST" })
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
-    const updated = { ...request, managerApproval: data.managerApproval, processStatus: data.processStatus };
+    const processStatus = data.managerApproval ? "01. For verification" : data.processStatus;
+    const updated = { ...request, managerApproval: data.managerApproval, processStatus };
     await DB.batch([
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
       DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)")
-        .bind(data.id, "Admin обновил Manager Approval и статус проверки", data.actorRole, JSON.stringify({ managerApproval: data.managerApproval, processStatus: data.processStatus })),
+        .bind(data.id, "Admin обновил Manager Approval и статус проверки", data.actorRole, JSON.stringify({ managerApproval: data.managerApproval, processStatus })),
+    ]);
+    const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
+    return { request: updated, event };
+  });
+
+export const updateProcessStatus = createServerFn({ method: "POST" })
+  .validator(z.object({
+    id: z.string().min(1),
+    actorRole: z.enum(["Spediteur", "Approver", "Admin"]),
+    processStatus: z.enum(adminReviewStatuses),
+  }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
+    if (!found) throw new Error("Заявка не найдена.");
+    const request = JSON.parse(found.data_json) as RequestData;
+    const updated = { ...request, processStatus: data.processStatus };
+    await DB.batch([
+      DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
+      DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)")
+        .bind(data.id, "Участник обновил статус проверки", data.actorRole, data.processStatus),
     ]);
     const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
     return { request: updated, event };
