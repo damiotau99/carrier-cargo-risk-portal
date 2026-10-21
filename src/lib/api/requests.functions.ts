@@ -5,7 +5,8 @@ import { bindings } from "../bindings.server";
 
 type DocumentMeta = { id: string; name: string; contentType: string; size: number };
 type DemoActor = "Spediteur" | "Approver" | "Admin";
-type RequestValue = string | number | boolean | string[] | DocumentMeta[] | undefined;
+type VatCheck = { status: "valid" | "invalid" | "unavailable"; countryCode: string; vatNumber: string; checkedAt: string; requestDate?: string; requestIdentifier?: string; name?: string; address?: string; message?: string };
+type RequestValue = string | number | boolean | string[] | DocumentMeta[] | VatCheck | undefined;
 type RequestData = { id: string; status?: string; approverNote?: string; [key: string]: RequestValue };
 type AuditEntry = { id: number; request_id: string; event_type: string; actor_role: string; details: string; created_at: string };
 const demoSeed: RequestData[] = [
@@ -35,6 +36,61 @@ export const listRequests = createServerFn({ method: "GET" }).handler(async () =
   const events = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events ORDER BY id DESC LIMIT 200").all<AuditEntry>();
   return { requests: saved.results.map((row) => JSON.parse(row.data_json) as RequestData), events: events.results, canWrite: true };
 });
+
+const viesMemberStates = new Set(["AT","BE","BG","CY","CZ","DE","DK","EE","EL","ES","FI","FR","HR","HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK","XI"]);
+export const checkVatWithVies = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]) }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
+    if (!found) throw new Error("Заявка не найдена.");
+    const request = JSON.parse(found.data_json) as RequestData;
+    const normalized = String(request.vat || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const enteredCode = normalized.slice(0, 2);
+    const countryCode = enteredCode === "GR" ? "EL" : enteredCode;
+    const vatNumber = normalized.slice(2);
+    const checkedAt = new Date().toISOString();
+    let check: VatCheck;
+    if (!viesMemberStates.has(countryCode) || !vatNumber) {
+      check = { status: "unavailable", countryCode, vatNumber, checkedAt, message: "Введите номер с кодом страны ЕС (например, PL1234567890). Проверка не отправлялась." };
+    } else {
+      try {
+        const response = await fetch("https://ec.europa.eu/taxation_customs/vies/rest-api/check-vat-number", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ countryCode, vatNumber }),
+          signal: AbortSignal.timeout(12000),
+        });
+        const payload = await response.json() as { valid?: unknown; requestDate?: unknown; requestIdentifier?: unknown; name?: unknown; address?: unknown; errorWrappers?: Array<{ error?: string; message?: string }> } | null;
+        if (!response.ok || !payload || typeof payload.valid !== "boolean") {
+          const detail = payload?.errorWrappers?.map(item => item.message || item.error).filter(Boolean).join("; ");
+          check = { status: "unavailable", countryCode, vatNumber, checkedAt, message: detail || "VIES сейчас не вернул результат. Повторите проверку позже." };
+        } else {
+          check = {
+            status: payload.valid ? "valid" : "invalid",
+            countryCode,
+            vatNumber,
+            checkedAt,
+            requestDate: typeof payload.requestDate === "string" ? payload.requestDate : undefined,
+            requestIdentifier: typeof payload.requestIdentifier === "string" ? payload.requestIdentifier : undefined,
+            name: typeof payload.name === "string" && payload.name !== "---" ? payload.name : undefined,
+            address: typeof payload.address === "string" && payload.address !== "---" ? payload.address : undefined,
+            message: payload.valid ? "Номер действителен по ответу VIES." : "VIES вернул, что номер не зарегистрирован.",
+          };
+        }
+      } catch {
+        check = { status: "unavailable", countryCode, vatNumber, checkedAt, message: "Не удалось связаться с VIES. Это не означает, что номер недействителен." };
+      }
+    }
+    const updated = { ...request, viesCheck: check };
+    const details = JSON.stringify({ countryCode, vatNumber, status: check.status, checkedAt: check.checkedAt, requestIdentifier: check.requestIdentifier, message: check.message });
+    await DB.batch([
+      DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
+      DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(data.id, "Проверка VAT через VIES", data.actorRole, details),
+    ]);
+    const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
+    return { request: updated, event };
+  });
 
 export const saveRequest = createServerFn({ method: "POST" })
   .validator(z.object({ request: z.record(z.string(), z.unknown()), actorRole: z.enum(["Spediteur", "Approver"]) }))
