@@ -21,6 +21,11 @@ const allowedTypes = new Set(["application/pdf", "image/png", "image/jpeg"]);
 const maxTotalBytes = 3 * 1024 * 1024;
 const maxFiles = 4;
 const geminiRetryable = (status: number) => status === 408 || status === 429 || status >= 500;
+async function isDailyFreeQuota(response: Response): Promise<boolean> {
+  if (response.status !== 429) return false;
+  const body = await response.clone().text().catch(() => "");
+  return /generate_content_free_tier_requests|requests_per_day/i.test(body);
+}
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function fetchGeminiWithRetry(url: string, init: RequestInit, attempts = 4): Promise<Response> {
@@ -28,7 +33,7 @@ async function fetchGeminiWithRetry(url: string, init: RequestInit, attempts = 4
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
       const response = await fetch(url, init);
-      if (!geminiRetryable(response.status) || attempt === attempts - 1) return response;
+      if (!geminiRetryable(response.status) || attempt === attempts - 1 || await isDailyFreeQuota(response)) return response;
       const retryAfter = Number(response.headers.get("retry-after"));
       const backoff = Number.isFinite(retryAfter) && retryAfter > 0
         ? Math.min(retryAfter * 1000, 8000)
@@ -166,7 +171,12 @@ export const reviewCarrierDocumentsWithGemini = createServerFn({ method: "POST" 
       if (response.status === 400 || response.status === 404) throw new Error(`Gemini отклонил запрос или модель (HTTP ${response.status}).${suffix}`);
       if (response.status === 401) throw new Error(`Google Gemini не принял API-ключ (HTTP 401).${suffix}`);
       if (response.status === 403) throw new Error(`Gemini запретил доступ (HTTP 403). Проверьте включение API и ограничения ключа.${suffix}`);
-      if (response.status === 429) throw new Error(`Gemini достиг лимита запросов или квоты (HTTP 429) после повторных попыток. Повторите позже.${suffix}`);
+      if (response.status === 429) {
+        if (/generate_content_free_tier_requests|requests_per_day/i.test(detail)) {
+          throw new Error(`Исчерпан дневной лимит Gemini Free Tier для модели gemini-3.8-flash (HTTP 429). Повторные попытки не помогут; дождитесь сброса квоты или проверьте доступный тариф и лимиты проекта в Google AI Studio.${suffix}`);
+        }
+        throw new Error(`Gemini достиг лимита запросов или квоты (HTTP 429). Повторите позже.${suffix}`);
+      }
       if (response.status >= 500) throw new Error(`Gemini временно недоступен (HTTP ${response.status}) после повторных попыток. Сохраните заявку и повторите позже.${suffix}`);
       throw new Error(`Проверка Gemini завершилась ошибкой (HTTP ${response.status}).${suffix}`);
     }
