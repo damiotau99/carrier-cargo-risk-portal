@@ -6,6 +6,7 @@ import { bindings } from "../bindings.server";
 type StoredRequest = {
   company?: string; country?: string; vat?: string; vehicle?: string; transport?: string;
   documents?: Array<{ id: string; name: string; contentType: string; size: number; category?: "license" | "insurance_payment" | "caf" }>;
+  openAiAutoConsent?: boolean;
   documentAiReview?: unknown;
   [key: string]: unknown;
 };
@@ -13,7 +14,7 @@ type StoredDocument = { base64_data: string };
 
 const reviewInput = z.object({
   requestId: z.string().min(1).max(100),
-  actorRole: z.enum(["Approver", "Admin"]),
+  actorRole: z.enum(["Spediteur", "Approver", "Admin"]),
   consent: z.literal(true),
 });
 const allowedTypes = new Set(["application/pdf", "image/png", "image/jpeg"]);
@@ -102,14 +103,13 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
       throw new Error("AI-проверка документов доступна только в изолированной demo-среде.");
     }
     if (!OPENAI_API_KEY) throw new Error("В Cloudflare Preview не задан секрет OPENAI_API_KEY.");
-    if (data.actorRole !== "Approver" && data.actorRole !== "Admin") {
-      throw new Error("Документы могут запускать на AI-проверку только Approver и Admin.");
-    }
-
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?")
       .bind(data.requestId).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as StoredRequest;
+    if (data.actorRole === "Spediteur" && request.openAiAutoConsent !== true) {
+      throw new Error("Автоматическая AI-проверка не запускалась: в заявке не дано согласие на передачу документов OpenAI.");
+    }
     const documents = Array.isArray(request.documents) ? request.documents : [];
     if (!documents.length) throw new Error("В заявке пока нет загруженных документов.");
     if (documents.length > maxFiles) throw new Error(`В заявке можно хранить не больше ${maxFiles} документов. Разделите дополнительные файлы на отдельную заявку.`);
@@ -161,7 +161,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
     ).bind(data.requestId, "OpenAI document review", data.actorRole, JSON.stringify({
       documents: supported.map(file => ({ name: file.name, category: documentCategoryLabels[file.category || ""] || "Без раздела" })),
       unsupported,
-      disclosure: "Approver/Admin explicitly consented to sending the selected documents to OpenAI for analysis.",
+      disclosure: data.actorRole === "Spediteur" ? "Spediteur consented in the request form to automatically send selected documents to OpenAI for analysis." : "Approver/Admin explicitly consented to sending the selected documents to OpenAI for analysis.",
       fileTransport: "PDF and image files are included directly in the Responses API request.",
     })).run();
 

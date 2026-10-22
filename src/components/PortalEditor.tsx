@@ -1,8 +1,9 @@
 import { useState } from "react";
+import { defaultCountryCodes } from "../lib/portal-config";
 import type { PortalConfig } from "../lib/portal-config";
 
 const columnLabels: Record<PortalConfig["tableColumns"][number], string> = {
-  company: "Компания / заявка", country: "Страна", vehicle: "Номера ТС", cargo: "Cargo",
+  company: "Компания / заявка", country: "Страна", vehicle: "Номера ТС", freightExchange: "Биржа груза", cargo: "Cargo",
   value: "Стоимость", carrierRisk: "Риск перевозчика", cargoRisk: "Риск груза",
   status: "Статус", managerApproval: "Manager Approval",
 };
@@ -18,6 +19,8 @@ export function PortalEditor({ config, onChange, onSave, saving, notice }: {
   const [template, setTemplate] = useState<PortalConfig["pages"][number]["template"]>("info");
   const [newTitle, setNewTitle] = useState("");
   const [preview, setPreview] = useState(false);
+  const [countryToAdd, setCountryToAdd] = useState("");
+  const [countryFilter, setCountryFilter] = useState("");
   const patchPage = (id: string, patch: Partial<PortalConfig["pages"][number]>) =>
     onChange({ ...config, pages: config.pages.map(page => page.id === id ? { ...page, ...patch } : page) });
   function addPage() {
@@ -33,6 +36,16 @@ export function PortalEditor({ config, onChange, onSave, saving, notice }: {
     if (target < 0 || target >= next.length) return;
     [next[index], next[target]] = [next[target], next[index]];
     onChange({ ...config, pages: next });
+  }
+  const countryNames = new Intl.DisplayNames(["ru"], { type: "region" });
+  const countries = defaultCountryCodes.map(code => ({ code, name: countryNames.of(code) || code })).sort((a,b)=>a.name.localeCompare(b.name,"ru"));
+  function addCountry() {
+    if (!countryToAdd || config.countryCodes.includes(countryToAdd)) return;
+    onChange({ ...config, countryCodes: [...config.countryCodes, countryToAdd].sort() });
+    setCountryToAdd("");
+  }
+  function patchCargoRule(id: string, patch: Partial<PortalConfig["cargoRules"][number]>) {
+    onChange({ ...config, cargoRules: config.cargoRules.map(rule => rule.id === id ? { ...rule, ...patch } : rule) });
   }
   function toggleColumn(key: PortalConfig["tableColumns"][number]) {
     const has = config.tableColumns.includes(key);
@@ -57,7 +70,15 @@ export function PortalEditor({ config, onChange, onSave, saving, notice }: {
     <section className="panel editor-section"><div className="panel-heading"><div><h2>Дополнительные поля формы</h2><p>Пользовательские поля будут сохраняться в данных заявки отдельно от системных значений.</p></div><button className="secondary-btn" onClick={()=>onChange({...config,formFields:[...config.formFields,{id:crypto.randomUUID().slice(0,12),label:"Новое поле",type:"text",enabled:true,required:false}]})} disabled={config.formFields.length>=12}>Добавить поле</button></div>
       <div className="editor-page-list">{config.formFields.map(field=><article className="editor-form-field" key={field.id}><label>Название<input maxLength={60} value={field.label} onChange={e=>onChange({...config,formFields:config.formFields.map(item=>item.id===field.id?{...item,label:e.target.value}:item)})}/></label><label>Тип<select value={field.type} onChange={e=>onChange({...config,formFields:config.formFields.map(item=>item.id===field.id?{...item,type:e.target.value as typeof field.type}:item)})}><option value="text">Текст</option><option value="number">Число</option><option value="date">Дата</option></select></label><label><input type="checkbox" checked={field.enabled} onChange={e=>onChange({...config,formFields:config.formFields.map(item=>item.id===field.id?{...item,enabled:e.target.checked}:item)})}/>Включено</label><label><input type="checkbox" checked={field.required} onChange={e=>onChange({...config,formFields:config.formFields.map(item=>item.id===field.id?{...item,required:e.target.checked}:item)})}/>Обязательное</label><button className="secondary-btn danger-btn" onClick={()=>onChange({...config,formFields:config.formFields.filter(item=>item.id!==field.id)})}>Удалить</button></article>)}</div>
     </section>
-    <div className="editor-actions"><button className="secondary-btn" onClick={()=>setPreview(v=>!v)}>{preview?"Закрыть предпросмотр":"Предпросмотр"}</button><button className="secondary-btn" onClick={()=>onSave("draft")} disabled={saving}>Сохранить черновик</button><button className="primary-btn" onClick={()=>onSave("publish")} disabled={saving}>{saving?"Сохраняю…":"Опубликовать изменения"}</button></div>
+        <section className="panel editor-section"><div className="panel-heading"><div><h2>Страны перевозчиков</h2><p>Все страны можно добавлять и убирать из формы заявки.</p></div><span className="pill neutral">Активно: {config.countryCodes.length}</span></div>
+      <div className="editor-add-page"><select value={countryToAdd} onChange={e=>setCountryToAdd(e.target.value)}><option value="">Выберите страну для добавления</option>{countries.filter(item=>!config.countryCodes.includes(item.code)).map(item=><option key={item.code} value={item.code}>{item.name}</option>)}</select><button className="secondary-btn" onClick={addCountry} disabled={!countryToAdd}>Добавить страну</button><label>Фильтр<input value={countryFilter} onChange={e=>setCountryFilter(e.target.value)} placeholder="Найти страну"/></label></div>
+      <div className="editor-check-list">{config.countryCodes.map(code=>countries.find(item=>item.code===code)).filter((item):item is {code:string;name:string}=>item !== undefined && item.name.toLocaleLowerCase("ru").includes(countryFilter.toLocaleLowerCase("ru"))).map(item=><label key={item.code}>{item.name}<button className="secondary-btn danger-btn" onClick={()=>onChange({...config,countryCodes:config.countryCodes.filter(code=>code!==item.code)})} disabled={config.countryCodes.length<=1}>Убрать</button></label>)}</div>
+    </section>
+    <section className="panel editor-section"><div className="panel-heading"><div><h2>Каталог грузов и оценка риска</h2><p>Меняйте список в форме Spediteur, уровень ликвидности и отметку дорогого груза.</p></div><button className="secondary-btn" onClick={()=>onChange({...config,cargoRules:[...config.cargoRules,{id:crypto.randomUUID().slice(0,12),name:"Новый товар",liquidity:"Unknown",note:"Требуется оценка",highValue:false}]})} disabled={config.cargoRules.length>=200}>Добавить товар</button></div>
+      <label>Порог дорогого груза (EUR)<input type="number" min={1} max={100000000} value={config.highValueThreshold} onChange={e=>onChange({...config,highValueThreshold:Number(e.target.value)||1})}/><small className="field-help">Стоимость выше порога или отметка товара ниже добавит HIGH VALUE к заявке.</small></label>
+      <div className="editor-page-list">{config.cargoRules.map(rule=><article className="editor-form-field" key={rule.id}><label>Название товара<input maxLength={80} value={rule.name} onChange={e=>patchCargoRule(rule.id,{name:e.target.value})}/></label><label>Ликвидность<select value={rule.liquidity} onChange={e=>patchCargoRule(rule.id,{liquidity:e.target.value as PortalConfig["cargoRules"][number]["liquidity"]})}><option value="High">Высокая</option><option value="Medium">Средняя</option><option value="Low">Низкая</option><option value="Unknown">Не определена</option></select></label><label>Пояснение<input maxLength={300} value={rule.note} onChange={e=>patchCargoRule(rule.id,{note:e.target.value})}/></label><label><input type="checkbox" checked={rule.highValue} onChange={e=>patchCargoRule(rule.id,{highValue:e.target.checked})}/>Всегда дорогой груз</label><button className="secondary-btn danger-btn" onClick={()=>onChange({...config,cargoRules:config.cargoRules.filter(item=>item.id!==rule.id)})} disabled={config.cargoRules.length<=1}>Удалить</button></article>)}</div>
+    </section>
+<div className="editor-actions"><button className="secondary-btn" onClick={()=>setPreview(v=>!v)}>{preview?"Закрыть предпросмотр":"Предпросмотр"}</button><button className="secondary-btn" onClick={()=>onSave("draft")} disabled={saving}>Сохранить черновик</button><button className="primary-btn" onClick={()=>onSave("publish")} disabled={saving}>{saving?"Сохраняю…":"Опубликовать изменения"}</button></div>
     {preview&&<section className="panel editor-preview"><div className="eyebrow">ПРЕДПРОСМОТР · НЕ ОПУБЛИКОВАНО</div><h2>{config.portalName}</h2><h3>{config.overviewHeading}</h3><p>{config.overviewDescription}</p><div>{config.pages.filter(page=>page.visible).map(page=><span className="pill neutral" key={page.id}>{page.title}</span>)}</div><small>Колонки: {config.tableColumns.map(key=>columnLabels[key]).join(" · ")}</small></section>}
   </div>;
 }

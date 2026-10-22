@@ -22,11 +22,20 @@ const formFieldSchema = z.object({
 });
 export const portalConfigSchema = z.object({
   pages: z.array(pageSchema).max(12),
-  tableColumns: z.array(z.enum(["company", "country", "vehicle", "cargo", "value", "carrierRisk", "cargoRisk", "status", "managerApproval"])).min(3).max(9),
+  tableColumns: z.array(z.enum(["company", "country", "vehicle", "freightExchange", "cargo", "value", "carrierRisk", "cargoRisk", "status", "managerApproval"])).min(3).max(10),
   formFields: z.array(formFieldSchema).max(12),
   portalName: z.string().trim().min(1).max(60),
   overviewHeading: z.string().trim().min(1).max(80),
   overviewDescription: z.string().trim().max(240),
+  countryCodes: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(300).default(defaultPortalConfig.countryCodes),
+  highValueThreshold: z.number().int().min(1).max(100000000).default(defaultPortalConfig.highValueThreshold),
+  cargoRules: z.array(z.object({
+    id: z.string().min(1).max(48),
+    name: z.string().trim().min(1).max(80),
+    liquidity: z.enum(["High", "Medium", "Low", "Unknown"]),
+    note: z.string().trim().max(300),
+    highValue: z.boolean(),
+  })).min(1).max(200).default(defaultPortalConfig.cargoRules),
 }).superRefine((config, context) => {
   const protectedPages = new Set(["Обзор", "Заявки", "Управление ролями", "Редактор портала", "Настройки", "Журнал доказательств", "Интеграции", "Оценка рисков", "Справочник перевозчиков", "Каталог грузов", "Автоматизация регламента"]);
   const titles = new Set<string>();
@@ -41,11 +50,26 @@ export const portalConfigSchema = z.object({
   if (new Set(config.tableColumns).size !== config.tableColumns.length) {
     context.addIssue({ code: "custom", path: ["tableColumns"], message: "Столбец нельзя выбрать дважды." });
   }
+  if (new Set(config.countryCodes).size !== config.countryCodes.length) {
+    context.addIssue({ code: "custom", path: ["countryCodes"], message: "Страна не может быть включена дважды." });
+  }
+  if (new Set(config.cargoRules.map(rule => rule.id)).size !== config.cargoRules.length || new Set(config.cargoRules.map(rule => rule.name.toLocaleLowerCase("ru"))).size !== config.cargoRules.length) {
+    context.addIssue({ code: "custom", path: ["cargoRules"], message: "Названия товаров и идентификаторы должны быть уникальными." });
+  }
   if (new Set(config.formFields.map(field => field.id)).size !== config.formFields.length) {
     context.addIssue({ code: "custom", path: ["formFields"], message: "Идентификаторы полей формы должны быть уникальными." });
   }
 });
 export type PortalConfig = z.infer<typeof portalConfigSchema>;
+
+function parseSavedPortalConfig(json: string): PortalConfig {
+  const config = portalConfigSchema.parse(JSON.parse(json));
+  if (config.tableColumns.includes("freightExchange") || config.tableColumns.length >= 10) return config;
+  return {
+    ...config,
+    tableColumns: [...config.tableColumns.slice(0, 3), "freightExchange", ...config.tableColumns.slice(3)],
+  };
+}
 
 
 function demoDb() {
@@ -73,8 +97,8 @@ export const getPortalSettings = createServerFn({ method: "GET" }).handler(async
   }
   try {
     return {
-      draft: portalConfigSchema.parse(JSON.parse(saved.draft_json)),
-      published: portalConfigSchema.parse(JSON.parse(saved.published_json)),
+      draft: parseSavedPortalConfig(saved.draft_json),
+      published: parseSavedPortalConfig(saved.published_json),
       canEdit: true,
     };
   } catch {

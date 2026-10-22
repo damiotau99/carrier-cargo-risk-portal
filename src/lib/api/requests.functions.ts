@@ -6,7 +6,8 @@ import { bindings } from "../bindings.server";
 type DocumentMeta = { id: string; name: string; contentType: string; size: number; category?: "license" | "insurance_payment" | "caf" };
 type DemoActor = "Spediteur" | "Approver" | "Admin";
 type VatCheck = { status: "valid" | "invalid" | "unavailable"; countryCode: string; vatNumber: string; checkedAt: string; requestDate?: string; requestIdentifier?: string; name?: string; address?: string; message?: string };
-type RequestValue = string | number | boolean | string[] | DocumentMeta[] | VatCheck | undefined;
+type KrsCheck = { status: "found" | "not_found" | "unavailable"; krs: string; checkedAt: string; name?: string; nip?: string; regon?: string; legalForm?: string; message: string; sourceUrl: string };
+type RequestValue = string | number | boolean | string[] | DocumentMeta[] | VatCheck | KrsCheck | undefined;
 type RequestData = { id: string; status?: string; approverNote?: string; [key: string]: RequestValue };
 type AuditEntry = { id: number; request_id: string; event_type: string; actor_role: string; details: string; created_at: string };
 const demoSeed: RequestData[] = [
@@ -39,7 +40,7 @@ export const listRequests = createServerFn({ method: "GET" }).handler(async () =
 
 const viesMemberStates = new Set(["AT","BE","BG","CY","CZ","DE","DK","EE","EL","ES","FI","FR","HR","HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK","XI"]);
 export const checkVatWithVies = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Approver", "Admin"]) }))
+  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
@@ -87,6 +88,69 @@ export const checkVatWithVies = createServerFn({ method: "POST" })
     await DB.batch([
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
       DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(data.id, "Проверка VAT через VIES", data.actorRole, details),
+    ]);
+    const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
+    return { request: updated, event };
+  });
+
+export const checkPolishKrs = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]), krs: z.string().trim().regex(/^\d{10}$/).optional().or(z.literal("")) }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
+    if (!found) throw new Error("Заявка не найдена.");
+    const request = JSON.parse(found.data_json) as RequestData;
+    if (!String(request.country || "").toLowerCase().includes("польш")) throw new Error("Открытый поиск KRS предназначен для компаний, зарегистрированных в Польше.");
+
+    const checkedAt = new Date().toISOString();
+    const rawVat = String(request.vat || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const nip = rawVat.startsWith("PL") ? rawVat.slice(2) : rawVat;
+    let krs = data.krs || String(request.krs || "").replace(/\D/g, "");
+    let whitelistUrl: string | undefined;
+    let check: KrsCheck | undefined;
+
+    try {
+      if (!krs && /^\d{10}$/.test(nip)) {
+        const date = checkedAt.slice(0, 10);
+        whitelistUrl = `https://wl-api.mf.gov.pl/api/search/nip/${nip}?date=${date}`;
+        const whitelistResponse = await fetch(whitelistUrl, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+        if (whitelistResponse.ok) {
+          const whitelistPayload = await whitelistResponse.json() as { result?: { subject?: { krs?: string | null; name?: string; nip?: string; regon?: string } } };
+          const subject = whitelistPayload?.result?.subject;
+          if (subject?.krs) krs = String(subject.krs).replace(/\D/g, "");
+          else check = { status: "unavailable", krs: "", checkedAt, nip, name: subject?.name, regon: subject?.regon, message: "Официальный реестр VAT не вернул номер KRS для этого NIP. Это не отрицательный результат: компания может быть зарегистрирована в CEIDG или не иметь записи KRS. Проверьте вручную.", sourceUrl: whitelistUrl };
+        } else {
+          check = { status: "unavailable", krs: "", checkedAt, nip, message: `Реестр VAT временно вернул HTTP ${whitelistResponse.status}; KRS не проверен.`, sourceUrl: whitelistUrl };
+        }
+      }
+      if (!krs && !check) check = { status: "unavailable", krs: "", checkedAt, nip: /^\d{10}$/.test(nip) ? nip : undefined, message: "Для автоматического поиска KRS нужен польский VAT/NIP из 10 цифр или введённый номер KRS. Результат не отрицательный.", sourceUrl: "https://wl-api.mf.gov.pl/" };
+      if (krs) {
+        const sourceUrl = `https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/${krs}?rejestr=P&format=json`;
+        const response = await fetch(sourceUrl, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+        if (response.status === 404) {
+          check = { status: "not_found", krs, checkedAt, nip: /^\d{10}$/.test(nip) ? nip : undefined, message: "Официальный API KRS не нашёл запись по этому номеру. Проверьте KRS вручную.", sourceUrl };
+        } else if (!response.ok) {
+          check = { status: "unavailable", krs, checkedAt, message: `Официальный API KRS временно вернул HTTP ${response.status}. Это не отрицательный результат.`, sourceUrl };
+        } else {
+          const payload = await response.json() as { odpis?: { dane?: { dzial1?: { danePodmiotu?: Record<string, unknown> } } } };
+          const entity = payload?.odpis?.dane?.dzial1?.danePodmiotu;
+          if (!entity || typeof entity !== "object") check = { status: "unavailable", krs, checkedAt, message: "Ответ API KRS получен, но его структура не распознана. Результат нужно проверить вручную.", sourceUrl };
+          else {
+            const identifiers = (entity.identyfikatory && typeof entity.identyfikatory === "object" ? entity.identyfikatory : {}) as Record<string, unknown>;
+            const textValue = (value: unknown) => typeof value === "string" || typeof value === "number" ? String(value) : undefined;
+            check = { status: "found", krs, checkedAt, name: textValue(entity.nazwa), nip: textValue(identifiers.nip || identifiers.NIP), regon: textValue(identifiers.regon || identifiers.REGON), legalForm: textValue(entity.formaPrawna), message: "Запись найдена в официальном KRS. Это подтверждает наличие записи с указанным номером, но не само по себе действующий статус или полномочия перевозчика.", sourceUrl };
+          }
+        }
+      }
+    } catch {
+      check = { status: "unavailable", krs, checkedAt, nip: /^\d{10}$/.test(nip) ? nip : undefined, message: "Не удалось связаться с официальным реестром VAT/KRS. Это не отрицательный результат.", sourceUrl: krs ? `https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/${krs}?rejestr=P&format=json` : "https://wl-api.mf.gov.pl/" };
+    }
+    const finalCheck = check || { status: "unavailable" as const, krs, checkedAt, message: "Проверка завершилась без ответа. Проверьте вручную.", sourceUrl: "https://wl-api.mf.gov.pl/" };
+    const updated = { ...request, ...(krs ? { krs } : {}), krsCheck: finalCheck };
+    const details = JSON.stringify({ krs: finalCheck.krs, nip: finalCheck.nip, status: finalCheck.status, checkedAt, name: finalCheck.name, sourceUrl: finalCheck.sourceUrl, whitelistUrl, message: finalCheck.message });
+    await DB.batch([
+      DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
+      DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(data.id, "Автоматическая проверка польского KRS", data.actorRole, details),
     ]);
     const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
     return { request: updated, event };
