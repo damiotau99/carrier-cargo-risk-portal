@@ -130,3 +130,33 @@ export const assignPortalUserRole = createServerFn({ method: "POST" })
     ).bind(data.userId).first<PortalUser>();
     return { user: updated };
   });
+
+export const removePortalUser = createServerFn({ method: "POST" })
+  .validator(z.object({ actorRole: z.literal("Admin"), userId: z.string().uuid() }))
+  .handler(async ({ data }) => {
+    const actor = await requirePortalActor(data.actorRole, ["Admin"]);
+    if (actor.id === data.userId) throw new Error("Нельзя удалить собственную учётную запись.");
+
+    const DB = portalDb();
+    const target = await DB.prepare(
+      "SELECT id, role, status FROM portal_users WHERE id = ?",
+    ).bind(data.userId).first<{ id: string; role: PortalRole | null; status: PortalUser["status"] }>();
+    if (!target) throw new Error("Пользователь не найден.");
+
+    if (target.role === "Admin" && target.status === "active") {
+      const activeAdmins = await DB.prepare(
+        "SELECT COUNT(*) AS count FROM portal_users WHERE role = 'Admin' AND status = 'active'",
+      ).first<{ count: number }>();
+      if ((activeAdmins?.count ?? 0) <= 1) {
+        throw new Error("Нельзя удалить последнего активного Admin.");
+      }
+    }
+
+    await DB.batch([
+      DB.prepare("INSERT INTO portal_user_events (user_id, actor_id, event_type, details) VALUES (?, ?, ?, ?)")
+        .bind(data.userId, actor.id, "Удалён участник", "Аккаунт удалён администратором; связанные заявки и журнал сохранены."),
+      DB.prepare("DELETE FROM portal_sessions WHERE user_id = ?").bind(data.userId),
+      DB.prepare("DELETE FROM portal_users WHERE id = ?").bind(data.userId),
+    ]);
+    return { ok: true, userId: data.userId };
+  });
