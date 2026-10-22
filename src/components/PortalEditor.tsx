@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { PortalConfig } from "../lib/api/portal-settings.functions";
+import type { PortalConfig } from "../lib/portal-config";
 
 const columnLabels: Record<PortalConfig["tableColumns"][number], string> = {
   company: "Компания / заявка", country: "Страна", vehicle: "Номера ТС", cargo: "Cargo",
