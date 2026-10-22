@@ -13,7 +13,7 @@ type StoredDocument = { base64_data: string };
 
 const reviewInput = z.object({
   requestId: z.string().min(1).max(100),
-  actorRole: z.enum(["Approver", "Admin"]),
+  actorRole: z.literal("Approver"),
   consent: z.literal(true),
 });
 const allowedTypes = new Set(["application/pdf", "image/png", "image/jpeg"]);
@@ -157,7 +157,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
     ).bind(data.requestId, "OpenAI document review", data.actorRole, JSON.stringify({
       documents: supported.map(file => ({ name: file.name, category: documentCategoryLabels[file.category || ""] || "Без раздела" })),
       unsupported,
-      disclosure: "Approver/Admin explicitly consented to sending the selected documents to OpenAI for analysis.",
+      disclosure: "Approver explicitly consented to sending the selected documents to OpenAI for analysis.",
       fileTransport: "PDF and image files are included directly in the Responses API request.",
     })).run();
 
