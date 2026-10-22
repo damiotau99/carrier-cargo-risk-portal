@@ -90,7 +90,35 @@ function Portal() {
   const [currency, setCurrency] = useState("EUR");
   const [busy, setBusy] = useState(false);
   const [checkedRow, setCheckedRow] = useState("CR-2026-0148");
-  useEffect(() => { void listRequests().then(result => { setCanWrite(result.canWrite); if (result.requests.length) setRows(result.requests as unknown as RequestRow[]); setAuditEvents(result.events as AuditEntry[]); }).catch(() => setCanWrite(false)); }, []);
+  const [syncState, setSyncState] = useState<"connecting" | "connected" | "readonly" | "error">("connecting");
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const result = await listRequests();
+        if (!active) return;
+        const sharedRows = result.requests as unknown as RequestRow[];
+        setCanWrite(result.canWrite);
+        setRows(sharedRows);
+        setAuditEvents(result.events as AuditEntry[]);
+        setSelected(current => current ? sharedRows.find(row => row.id === current.id) || current : current);
+        setSyncState(result.canWrite ? "connected" : "readonly");
+      } catch {
+        if (active) setSyncState("error");
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 7000);
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
   useEffect(() => {
     if (!canWrite) return;
     const id = localStorage.getItem("carrier-demo-user-id");
@@ -258,7 +286,7 @@ function Portal() {
       <div className="sidebar-bottom"><div className="connection"><span className="status-dot"/><div><strong>Демо-среда</strong><small>Нет активных интеграций</small></div></div><button className="nav-item" onClick={() => setPage("Настройки")}><Settings2 size={17}/>Настройки</button><div className="profile"><div className="avatar">{role === "Spediteur" ? "SP" : role === "Approver" ? "AP" : "AD"}</div><div><strong>{role === "Admin" ? "Demo Admin / Manager" : `Demo ${role}`}</strong><small>Тестовое представление роли</small></div><ChevronDown size={14}/></div></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div className="crumb"><span>Портал оценки рисков</span><span className="slash">/</span><strong>{page}</strong></div><div className="top-actions"><label className="role-switch">Показать как<select value={role} onChange={e=>{setRole(e.target.value as DemoRole);setPage("Обзор");setSelected(null);}} disabled={!canWrite}><option>Spediteur</option><option>Approver</option><option value="Admin">Admin / Manager</option></select></label><span className="env-tag"><span className="status-dot"/> ТЕСТОВАЯ СРЕДА</span><button className="icon-button" aria-label="Помощь" onClick={() => setNotice("Прототип использует вымышленные данные. Реальные проверки не подключены.")}><CircleHelp size={18}/></button><div className="avatar small">{role === "Spediteur" ? "SP" : role === "Approver" ? "AP" : "AD"}</div></div></header>
+      <header className="topbar"><div className="crumb"><span>Портал оценки рисков</span><span className="slash">/</span><strong>{page}</strong></div><div className="top-actions"><label className="role-switch">Показать как<select value={role} onChange={e=>{setRole(e.target.value as DemoRole);setPage("Обзор");setSelected(null);}} disabled={!canWrite}><option>Spediteur</option><option>Approver</option><option value="Admin">Admin / Manager</option></select></label><span className="env-tag"><span className="status-dot"/> ТЕСТОВАЯ СРЕДА</span><span className={`sync-badge ${syncState}`} title={syncState === "connected" ? "Заявки и статусы загружаются из общей D1 preview-базы" : syncState === "readonly" ? "Эта версия показывает только доступные демонстрационные записи" : syncState === "error" ? "Последнее обновление не удалось" : "Устанавливается соединение с общей базой"}><span className="status-dot"/>{syncState === "connected" ? "Общие данные · синхронизация 7 сек" : syncState === "readonly" ? "Только чтение" : syncState === "error" ? "Нет связи с базой" : "Подключение…"}</span><button className="icon-button" aria-label="Помощь" onClick={() => setNotice("Прототип использует вымышленные данные. Реальные проверки не подключены.")}><CircleHelp size={18}/></button><div className="avatar small">{role === "Spediteur" ? "SP" : role === "Approver" ? "AP" : "AD"}</div></div></header>
       <div className="page-content">
         <div className="demo-banner"><AlertTriangle size={16}/><div><strong>Демонстрационный режим</strong><span>All records are fictional. VIES VAT checks run only when requested; carrier, sanctions, domain and insurance checks are not connected.</span></div><Pill tone="warning">НЕ ДЛЯ РАБОТЫ С РЕАЛЬНЫМИ ДАННЫМИ</Pill></div>
         {!portalIdentity && canWrite && <section className="panel access-request-panel"><div className="panel-heading"><div><h2>Запросить доступ к демо</h2><p>Введите вымышленные имя и email. Администратор увидит запрос и назначит роль.</p></div><Pill tone="warning">БЕЗ ВХОДА ПО EMAIL</Pill></div><form className="access-request-form" onSubmit={handleJoinPortal}><label>Имя<input required minLength={2} maxLength={100} value={joinName} onChange={event=>setJoinName(event.target.value)} placeholder="Например, Demo Reviewer"/></label><label>Email для идентификации<input required type="email" maxLength={254} value={joinEmail} onChange={event=>setJoinEmail(event.target.value)} placeholder="reviewer@example.invalid"/></label><button className="primary-btn" disabled={joining}>{joining ? "Отправка…" : "Отправить запрос"}</button></form><small>Адрес не проверяется и не получает письма в демо. Это общий preview-сценарий, а не корпоративная авторизация.</small></section>}
