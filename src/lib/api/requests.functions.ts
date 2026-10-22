@@ -6,7 +6,8 @@ import { bindings } from "../bindings.server";
 type DocumentMeta = { id: string; name: string; contentType: string; size: number; category?: "license" | "insurance_payment" | "caf" };
 type DemoActor = "Spediteur" | "Approver" | "Admin";
 type VatCheck = { status: "valid" | "invalid" | "unavailable"; countryCode: string; vatNumber: string; checkedAt: string; requestDate?: string; requestIdentifier?: string; name?: string; address?: string; message?: string };
-type RequestValue = string | number | boolean | string[] | DocumentMeta[] | VatCheck | undefined;
+type KrsCheck = { status: "found" | "not_found" | "unavailable"; krs: string; checkedAt: string; name?: string; nip?: string; regon?: string; legalForm?: string; message: string; sourceUrl: string };
+type RequestValue = string | number | boolean | string[] | DocumentMeta[] | VatCheck | KrsCheck | undefined;
 type RequestData = { id: string; status?: string; approverNote?: string; [key: string]: RequestValue };
 type AuditEntry = { id: number; request_id: string; event_type: string; actor_role: string; details: string; created_at: string };
 const demoSeed: RequestData[] = [
@@ -87,6 +88,55 @@ export const checkVatWithVies = createServerFn({ method: "POST" })
     await DB.batch([
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
       DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(data.id, "Проверка VAT через VIES", data.actorRole, details),
+    ]);
+    const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
+    return { request: updated, event };
+  });
+
+export const checkPolishKrs = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Approver", "Admin"]), krs: z.string().trim().regex(/^\\d{10}$/, "KRS должен содержать 10 цифр.") }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
+    if (!found) throw new Error("Заявка не найдена.");
+    const request = JSON.parse(found.data_json) as RequestData;
+    if (!String(request.country || "").toLowerCase().includes("польш")) throw new Error("Открытый поиск KRS предназначен для компаний, зарегистрированных в Польше.");
+    const checkedAt = new Date().toISOString();
+    const sourceUrl = `https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/${data.krs}?rejestr=P&format=json`;
+    let check: KrsCheck;
+    try {
+      const response = await fetch(sourceUrl, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+      if (response.status === 404) {
+        check = { status: "not_found", krs: data.krs, checkedAt, message: "Открытый API KRS не нашёл запись по этому номеру. Проверьте KRS вручную.", sourceUrl };
+      } else if (!response.ok) {
+        check = { status: "unavailable", krs: data.krs, checkedAt, message: `Официальный API KRS временно вернул HTTP ${response.status}. Это не отрицательный результат.`, sourceUrl };
+      } else {
+        const payload = await response.json() as { odpis?: { dane?: { dzial1?: { danePodmiotu?: Record<string, unknown> } } } };
+        const entity = payload?.odpis?.dane?.dzial1?.danePodmiotu;
+        if (!entity || typeof entity !== "object") {
+          check = { status: "unavailable", krs: data.krs, checkedAt, message: "Ответ API KRS получен, но его структура не распознана. Результат нужно проверить вручную.", sourceUrl };
+        } else {
+          const identifiers = (entity.identyfikatory && typeof entity.identyfikatory === "object" ? entity.identyfikatory : {}) as Record<string, unknown>;
+          const textValue = (value: unknown) => typeof value === "string" || typeof value === "number" ? String(value) : undefined;
+          check = {
+            status: "found", krs: data.krs, checkedAt,
+            name: textValue(entity.nazwa),
+            nip: textValue(identifiers.nip || identifiers.NIP),
+            regon: textValue(identifiers.regon || identifiers.REGON),
+            legalForm: textValue(entity.formaPrawna),
+            message: "Запись найдена в официальном KRS. Это подтверждает наличие записи с указанным номером, но само по себе не подтверждает действующий статус компании или полномочия перевозчика.",
+            sourceUrl,
+          };
+        }
+      }
+    } catch {
+      check = { status: "unavailable", krs: data.krs, checkedAt, message: "Не удалось связаться с официальным API KRS. Это не отрицательный результат.", sourceUrl };
+    }
+    const updated = { ...request, krs: data.krs, krsCheck: check };
+    const details = JSON.stringify({ krs: data.krs, status: check.status, checkedAt, name: check.name, sourceUrl, message: check.message });
+    await DB.batch([
+      DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
+      DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(data.id, "Официальная проверка польского KRS", data.actorRole, details),
     ]);
     const event = await DB.prepare("SELECT id, request_id, event_type, actor_role, details, created_at FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1").bind(data.id).first<AuditEntry>();
     return { request: updated, event };
