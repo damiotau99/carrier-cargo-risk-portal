@@ -94,7 +94,7 @@ export const checkVatWithVies = createServerFn({ method: "POST" })
   });
 
 export const checkPolishKrs = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Approver", "Admin"]), krs: z.string().trim().regex(/^\\d{10}$/, "KRS должен содержать 10 цифр.") }))
+  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Approver", "Admin"]), krs: z.string().trim().regex(/^\d{10}$/, "KRS должен содержать 10 цифр.") }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
