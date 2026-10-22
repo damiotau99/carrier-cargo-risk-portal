@@ -192,10 +192,10 @@ export const updateRequestWorkflow = createServerFn({ method: "POST" })
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
     if (request.status !== "На согласовании") throw new Error("Решение доступно только по заявке на согласовании.");
-    if (data.action === "approve" && request.managerApproval !== true) throw new Error("Заявку нельзя утвердить без отметки Manager Approval.");
+    if (data.action === "approve" && request.lafRequested === true && request.managerApproval !== true) throw new Error("Для заявки с LAF перед решением Approver Admin / Manager должен подтвердить Manager Approval.");
     const status = data.action === "approve" ? "Утверждено" : data.action === "reject" ? "Отклонено" : "Недостающие сведения";
     const eventType = data.action === "approve" ? "Approver утвердил заявку" : data.action === "reject" ? "Approver отклонил заявку" : "Approver запросил недостающие сведения";
-    const updated = { ...request, status, approverNote: data.note, decisionByRole: "Approver", decisionAt: new Date().toISOString() };
+    const updated = { ...request, status, ...(data.action === "approve" ? { processStatus: "01.1 Approve - need added to ABONA" } : {}), approverNote: data.note, decisionByRole: "Approver", decisionAt: new Date().toISOString() };
     await DB.batch([
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
       DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(data.id, eventType, data.actorRole, data.note),
