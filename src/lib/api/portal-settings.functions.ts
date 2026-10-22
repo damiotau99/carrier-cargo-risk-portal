@@ -27,7 +27,7 @@ export const portalConfigSchema = z.object({
   portalName: z.string().trim().min(1).max(60),
   overviewHeading: z.string().trim().min(1).max(80),
   overviewDescription: z.string().trim().max(240),
-  countryCodes: z.array(z.string().regex(/^[A-Z]{2}$/)).max(300).default(defaultPortalConfig.countryCodes),
+  countryCodes: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(300).default(defaultPortalConfig.countryCodes),
   highValueThreshold: z.number().int().min(1).max(100000000).default(defaultPortalConfig.highValueThreshold),
   cargoRules: z.array(z.object({
     id: z.string().min(1).max(48),
@@ -35,7 +35,7 @@ export const portalConfigSchema = z.object({
     liquidity: z.enum(["High", "Medium", "Low", "Unknown"]),
     note: z.string().trim().max(300),
     highValue: z.boolean(),
-  })).max(200).default(defaultPortalConfig.cargoRules),
+  })).min(1).max(200).default(defaultPortalConfig.cargoRules),
 }).superRefine((config, context) => {
   const protectedPages = new Set(["Обзор", "Заявки", "Управление ролями", "Редактор портала", "Настройки", "Журнал доказательств", "Интеграции", "Оценка рисков", "Справочник перевозчиков", "Каталог грузов", "Автоматизация регламента"]);
   const titles = new Set<string>();
