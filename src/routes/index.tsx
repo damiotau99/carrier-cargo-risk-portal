@@ -244,21 +244,25 @@ function Portal() {
         setSelected(savedRow);
         setFiles(current => current.filter(item => item.file !== file));
       }
+      const checkNotices: string[] = [];
       if (!previous) {
-        const checkNotices: string[] = [];
         try { const result = await checkVatWithVies({ data: { id: savedRow.id, actorRole: "Spediteur" } }); savedRow = result.request as unknown as RequestRow; setAuditEvents(current => [result.event as AuditEntry, ...current]); }
         catch (error) { checkNotices.push(error instanceof Error ? error.message : "VIES не ответил."); }
         if (country.toLowerCase().includes("польш")) {
           try { const result = await checkPolishKrs({ data: { id: savedRow.id, actorRole: "Spediteur", krs: krs.replace(/\\D/g, "").slice(0, 10) } }); savedRow = result.request as unknown as RequestRow; setAuditEvents(current => [result.event as AuditEntry, ...current]); }
           catch (error) { checkNotices.push(error instanceof Error ? error.message : "KRS не ответил."); }
         }
-        if (openAiAutoConsent && (savedRow.documents?.length || 0) > 0) {
-          try { const result = await reviewCarrierDocumentsWithOpenAI({ data: { requestId: savedRow.id, actorRole: "Spediteur", consent: true } }); savedRow = { ...savedRow, documentAiReview: result.review as DocumentAiReview }; }
-          catch (error) { checkNotices.push(error instanceof Error ? error.message : "AI не смогла проверить документы."); }
-        }
-        setRows(current => current.map(item => item.id === savedRow!.id ? savedRow! : item)); setSelected(savedRow);
-        setNotice(`Заявка создана и сохранена. VIES${country.toLowerCase().includes("польш") ? " и польский реестр KRS" : ""} запущены автоматически${openAiAutoConsent ? "; AI-анализ документов запущен по вашему согласию" : "; AI-анализ документов не запускался без согласия"}.${checkNotices.length ? ` Проверки: ${checkNotices.join(" ")}` : ""}`);
-      } else setNotice("Заявка сохранена. Изменения и документы доступны команде проверки.");
+      }
+      const hasDocuments = (savedRow.documents?.length || 0) > 0;
+      const runAiReview = openAiAutoConsent && hasDocuments && (!previous || files.length > 0);
+      if (runAiReview) {
+        try { const result = await reviewCarrierDocumentsWithOpenAI({ data: { requestId: savedRow.id, actorRole: "Spediteur", consent: true } }); savedRow = { ...savedRow, documentAiReview: result.review as DocumentAiReview }; }
+        catch (error) { checkNotices.push(error instanceof Error ? error.message : "AI не смогла проверить документы."); }
+      }
+      setRows(current => current.map(item => item.id === savedRow!.id ? savedRow! : item)); setSelected(savedRow);
+      setNotice(previous
+        ? `Заявка сохранена. Изменения доступны команде проверки${runAiReview ? "; AI-анализ документов запущен по согласию" : ""}.${checkNotices.length ? ` Проверки: ${checkNotices.join(" ") }` : ""}`
+        : `Заявка создана и сохранена. VIES${country.toLowerCase().includes("польш") ? " и польский реестр KRS" : ""} запущены автоматически; ${runAiReview ? "AI-анализ документов запущен по вашему согласию" : "AI-анализ не запускался без согласия или приложенных документов"}.${checkNotices.length ? ` Проверки: ${checkNotices.join(" ") }` : ""}`);
       const loaded = await listRequests(); setAuditEvents(loaded.events as AuditEntry[]);
       setBusy(false); setShowForm(false); setEditingId(null); setFiles([]); setPage("Заявки");
     } catch (error) {
