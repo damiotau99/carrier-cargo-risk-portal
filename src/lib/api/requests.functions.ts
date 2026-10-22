@@ -94,7 +94,7 @@ export const checkVatWithVies = createServerFn({ method: "POST" })
   });
 
 export const checkPolishKrs = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]), krs: z.string().trim().regex(/^\\d{10}$/).optional().or(z.literal("")) }))
+  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]), krs: z.string().trim().regex(/^\d{10}$/).optional().or(z.literal("")) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
@@ -105,30 +105,30 @@ export const checkPolishKrs = createServerFn({ method: "POST" })
     const checkedAt = new Date().toISOString();
     const rawVat = String(request.vat || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     const nip = rawVat.startsWith("PL") ? rawVat.slice(2) : rawVat;
-    let krs = data.krs || String(request.krs || "").replace(/\\D/g, "");
+    let krs = data.krs || String(request.krs || "").replace(/\D/g, "");
     let whitelistUrl: string | undefined;
     let check: KrsCheck | undefined;
 
     try {
-      if (!krs && /^\\d{10}$/.test(nip)) {
+      if (!krs && /^\d{10}$/.test(nip)) {
         const date = checkedAt.slice(0, 10);
         whitelistUrl = `https://wl-api.mf.gov.pl/api/search/nip/${nip}?date=${date}`;
         const whitelistResponse = await fetch(whitelistUrl, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
         if (whitelistResponse.ok) {
           const whitelistPayload = await whitelistResponse.json() as { result?: { subject?: { krs?: string | null; name?: string; nip?: string; regon?: string } } };
           const subject = whitelistPayload?.result?.subject;
-          if (subject?.krs) krs = String(subject.krs).replace(/\\D/g, "");
+          if (subject?.krs) krs = String(subject.krs).replace(/\D/g, "");
           else check = { status: "unavailable", krs: "", checkedAt, nip, name: subject?.name, regon: subject?.regon, message: "Официальный реестр VAT не вернул номер KRS для этого NIP. Это не отрицательный результат: компания может быть зарегистрирована в CEIDG или не иметь записи KRS. Проверьте вручную.", sourceUrl: whitelistUrl };
         } else {
           check = { status: "unavailable", krs: "", checkedAt, nip, message: `Реестр VAT временно вернул HTTP ${whitelistResponse.status}; KRS не проверен.`, sourceUrl: whitelistUrl };
         }
       }
-      if (!krs && !check) check = { status: "unavailable", krs: "", checkedAt, nip: /^\\d{10}$/.test(nip) ? nip : undefined, message: "Для автоматического поиска KRS нужен польский VAT/NIP из 10 цифр или введённый номер KRS. Результат не отрицательный.", sourceUrl: "https://wl-api.mf.gov.pl/" };
+      if (!krs && !check) check = { status: "unavailable", krs: "", checkedAt, nip: /^\d{10}$/.test(nip) ? nip : undefined, message: "Для автоматического поиска KRS нужен польский VAT/NIP из 10 цифр или введённый номер KRS. Результат не отрицательный.", sourceUrl: "https://wl-api.mf.gov.pl/" };
       if (krs) {
         const sourceUrl = `https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/${krs}?rejestr=P&format=json`;
         const response = await fetch(sourceUrl, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
         if (response.status === 404) {
-          check = { status: "not_found", krs, checkedAt, nip: /^\\d{10}$/.test(nip) ? nip : undefined, message: "Официальный API KRS не нашёл запись по этому номеру. Проверьте KRS вручную.", sourceUrl };
+          check = { status: "not_found", krs, checkedAt, nip: /^\d{10}$/.test(nip) ? nip : undefined, message: "Официальный API KRS не нашёл запись по этому номеру. Проверьте KRS вручную.", sourceUrl };
         } else if (!response.ok) {
           check = { status: "unavailable", krs, checkedAt, message: `Официальный API KRS временно вернул HTTP ${response.status}. Это не отрицательный результат.`, sourceUrl };
         } else {
@@ -143,7 +143,7 @@ export const checkPolishKrs = createServerFn({ method: "POST" })
         }
       }
     } catch {
-      check = { status: "unavailable", krs, checkedAt, nip: /^\\d{10}$/.test(nip) ? nip : undefined, message: "Не удалось связаться с официальным реестром VAT/KRS. Это не отрицательный результат.", sourceUrl: krs ? `https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/${krs}?rejestr=P&format=json` : "https://wl-api.mf.gov.pl/" };
+      check = { status: "unavailable", krs, checkedAt, nip: /^\d{10}$/.test(nip) ? nip : undefined, message: "Не удалось связаться с официальным реестром VAT/KRS. Это не отрицательный результат.", sourceUrl: krs ? `https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/${krs}?rejestr=P&format=json` : "https://wl-api.mf.gov.pl/" };
     }
     const finalCheck = check || { status: "unavailable" as const, krs, checkedAt, message: "Проверка завершилась без ответа. Проверьте вручную.", sourceUrl: "https://wl-api.mf.gov.pl/" };
     const updated = { ...request, ...(krs ? { krs } : {}), krsCheck: finalCheck };
