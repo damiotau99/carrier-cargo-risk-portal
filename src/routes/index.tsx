@@ -181,7 +181,7 @@ function Portal() {
   }, [canWrite, portalIdentity?.id, portalIdentity?.status, portalIdentity?.role]);
   const selectedCargoRule = portalConfig.cargoRules.find(rule => rule.name === goods);
   const liquidity = selectedCargoRule?.liquidity || "Unknown";
-  const roleRows = role === "Spediteur" ? rows.filter(r => !r.createdByRole || r.createdByRole === "Spediteur") : role === "Approver" ? rows.filter(r => r.status === "На согласовании") : rows;
+  const roleRows = role === "Spediteur" ? rows.filter(r => !r.createdByRole || r.createdByRole === "Spediteur") : role === "Approver" ? rows.filter(r => ["На согласовании", "Утверждено"].includes(r.status)) : rows;
   const visible = roleRows.filter(r => `${r.company} ${r.goods} ${r.id} ${r.country}`.toLowerCase().includes(query.toLowerCase()) && (filter === "Все заявки" || r.status === filter));
   async function handlePortalSettingsSave(action: "draft" | "publish") {
     if (role !== "Admin" || !canWrite) { setPortalSettingsNotice("Редактор доступен только администратору изолированной demo-среды."); return; }
