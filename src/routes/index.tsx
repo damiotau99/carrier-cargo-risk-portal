@@ -249,7 +249,7 @@ function Portal() {
         try { const result = await checkVatWithVies({ data: { id: savedRow.id, actorRole: "Spediteur" } }); savedRow = result.request as unknown as RequestRow; setAuditEvents(current => [result.event as AuditEntry, ...current]); }
         catch (error) { checkNotices.push(error instanceof Error ? error.message : "VIES не ответил."); }
         if (country.toLowerCase().includes("польш")) {
-          try { const result = await checkPolishKrs({ data: { id: savedRow.id, actorRole: "Spediteur", krs: krs.replace(/\\D/g, "").slice(0, 10) } }); savedRow = result.request as unknown as RequestRow; setAuditEvents(current => [result.event as AuditEntry, ...current]); }
+          try { const result = await checkPolishKrs({ data: { id: savedRow.id, actorRole: "Spediteur", krs: krs.replace(/\D/g, "").slice(0, 10) } }); savedRow = result.request as unknown as RequestRow; setAuditEvents(current => [result.event as AuditEntry, ...current]); }
           catch (error) { checkNotices.push(error instanceof Error ? error.message : "KRS не ответил."); }
         }
       }
