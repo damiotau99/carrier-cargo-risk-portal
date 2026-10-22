@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { bindings } from "../bindings.server";
-import { getPortalSessionUser, requirePortalActor } from "./users.functions";
+import { getPortalSessionUser, requirePortalActor } from "../auth.server";
 
 type DocumentMeta = { id: string; name: string; contentType: string; size: number; category?: "license" | "insurance_payment" | "caf" };
 type DemoActor = "Spediteur" | "Approver" | "Admin";
