@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { checkPolishKrs, checkVatWithVies, downloadRequestDocument, listRequests, saveRequest, updateAdminReviewFields, updateCarrierFields, updateProcessStatus, updateRequestWorkflow, uploadRequestDocument } from "../lib/api/requests.functions";
-import { registerPortalUser, getPortalUser, listPortalUsers, assignPortalUserRole } from "../lib/api/users.functions";
+import { registerPortalUser, loginPortalUser, logoutPortalUser, getPortalUser, listPortalUsers, assignPortalUserRole } from "../lib/api/users.functions";
 import { getPortalSettings, savePortalSettings } from "../lib/api/portal-settings.functions";
 import { defaultPortalConfig } from "../lib/portal-config";
 import type { PortalConfig } from "../lib/portal-config";
@@ -63,6 +63,8 @@ function Portal() {
   const [portalIdentity, setPortalIdentity] = useState<PortalUser | null>(null);
   const [joinName, setJoinName] = useState("");
   const [joinEmail, setJoinEmail] = useState("");
+  const [joinPassword, setJoinPassword] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [joining, setJoining] = useState(false);
   const [roleDrafts, setRoleDrafts] = useState<Record<string, DemoRole>>({});
   const [page, setPage] = useState("Обзор");
@@ -129,7 +131,7 @@ function Portal() {
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
-  }, []);
+  }, [portalIdentity?.id, portalIdentity?.role]);
   useEffect(() => {
     if (!canWrite) return;
     let active = true;
@@ -148,12 +150,13 @@ function Portal() {
   }, [canWrite, page]);
   useEffect(() => {
     if (!canWrite) return;
-    const id = localStorage.getItem("carrier-demo-user-id");
-    if (!id) return;
-    void getPortalUser({ data: { id } }).then(result => {
-      if (result.user) setPortalIdentity(result.user as PortalUser);
-      else localStorage.removeItem("carrier-demo-user-id");
-    }).catch(() => localStorage.removeItem("carrier-demo-user-id"));
+    void getPortalUser().then(result => {
+      if (result.user) {
+        const user = result.user as PortalUser;
+        setPortalIdentity(user);
+        if (user.role) setRole(user.role);
+      }
+    }).catch(() => undefined);
   }, [canWrite]);
   useEffect(() => {
     if (!canWrite || role !== "Admin" || page !== "Управление ролями") return;
@@ -162,7 +165,7 @@ function Portal() {
   useEffect(() => {
     if (!canWrite || !portalIdentity || portalIdentity.status !== "pending") return;
     const timer = window.setInterval(() => {
-      void getPortalUser({ data: { id: portalIdentity.id } }).then(result => {
+      void getPortalUser().then(result => {
         if (result.user) {
           const updated = result.user as PortalUser;
           setPortalIdentity(updated);
@@ -174,7 +177,7 @@ function Portal() {
       }).catch(() => undefined);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [canWrite, portalIdentity?.id, portalIdentity?.status]);
+  }, [canWrite, portalIdentity?.id, portalIdentity?.status, portalIdentity?.role]);
   const selectedCargoRule = portalConfig.cargoRules.find(rule => rule.name === goods);
   const liquidity = selectedCargoRule?.liquidity || "Unknown";
   const roleRows = role === "Spediteur" ? rows.filter(r => !r.createdByRole || r.createdByRole === "Spediteur") : role === "Approver" ? rows.filter(r => r.status === "На согласовании") : rows;
@@ -194,14 +197,35 @@ function Portal() {
     if (!canWrite) { setNotice("Регистрация доступна только в изолированной demo-среде."); return; }
     setJoining(true);
     try {
-      const result = await registerPortalUser({ data: { name: joinName, email: joinEmail } });
+      const result = await registerPortalUser({ data: { name: joinName, email: joinEmail, password: joinPassword } });
       const user = result.user as PortalUser;
-      localStorage.setItem("carrier-demo-user-id", user.id);
       setPortalIdentity(user);
-      setJoinName(""); setJoinEmail("");
-      setNotice(user.status === "active" && user.role ? `Вы вернулись в демо как ${user.role}.` : "Запрос доступа сохранён. Admin увидит его в разделе «Управление ролями».");
+      if (user.role) setRole(user.role);
+      setJoinName(""); setJoinEmail(""); setJoinPassword("");
+      setNotice(user.status === "active" && user.role ? `Аккаунт создан. Вы вошли как ${user.role}.` : "Аккаунт создан. Дождитесь назначения роли Admin.");
     } catch (error) { setNotice(error instanceof Error ? error.message : "Не удалось отправить запрос доступа."); }
     finally { setJoining(false); }
+  }
+  async function handleLogin(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setJoining(true);
+    try {
+      const result = await loginPortalUser({ data: { email: joinEmail, password: joinPassword } });
+      const user = result.user as PortalUser;
+      setPortalIdentity(user);
+      if (user.role) setRole(user.role);
+      setJoinPassword("");
+      setNotice(user.role ? `Вы вошли как ${user.role}.` : "Вход выполнен. Дождитесь назначения роли Admin.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Не удалось войти.");
+    } finally { setJoining(false); }
+  }
+  async function handleLogout() {
+    try { await logoutPortalUser(); } catch { /* Session cookie may already be expired. */ }
+    setPortalIdentity(null);
+    setRole("Spediteur");
+    setPortalUsers([]);
+    setNotice("Вы вышли из портала.");
   }
   async function handleRoleAssignment(userId: string) {
     if (role !== "Admin") { setNotice("Назначать роли может Admin в демо-режиме."); return; }
@@ -339,6 +363,22 @@ function Portal() {
       : [{ label: "РАБОЧАЯ ОБЛАСТЬ", items: [{ name: "Обзор", icon: LayoutDashboard }, { name: "Заявки", icon: ClipboardCheck }, { name: "Справочник перевозчиков", icon: Truck }, { name: "Каталог грузов", icon: Package }, { name: "Автоматизация регламента", icon: ClipboardCheck }] }, { label: "ПРОВЕРКИ И АНАЛИТИКА", items: [{ name: "Оценка рисков", icon: ShieldAlert }, { name: "Журнал доказательств", icon: FileSearch }] }];
   const customPages = portalConfig.pages.filter(item => item.visible);
   const customPage = customPages.find(item => item.title === page);
+  if (canWrite && !portalIdentity) {
+    const registering = authMode === "register";
+    return <main className="auth-screen"><section className="panel access-request-panel">
+      <div className="panel-heading"><div><div className="eyebrow">ДОСТУП К ПОРТАЛУ</div><h1>{registering ? "Создать аккаунт" : "Войти в портал"}</h1><p>{registering ? "Укажите рабочий email и придумайте пароль. После регистрации Admin назначит роль." : "Войдите под email и паролем своего аккаунта."}</p></div><Pill tone="warning">PREVIEW</Pill></div>
+      <form className="access-request-form" onSubmit={registering ? handleJoinPortal : handleLogin}>
+        {registering && <label>Имя<input required minLength={2} maxLength={100} autoComplete="name" value={joinName} onChange={event=>setJoinName(event.target.value)} placeholder="Имя и фамилия"/></label>}
+        <label>Email<input required type="email" maxLength={254} autoComplete="email" value={joinEmail} onChange={event=>setJoinEmail(event.target.value)} placeholder="name@company.com"/></label>
+        <label>Пароль<input required type="password" minLength={registering ? 10 : 1} maxLength={128} autoComplete={registering ? "new-password" : "current-password"} value={joinPassword} onChange={event=>setJoinPassword(event.target.value)} placeholder={registering ? "Не менее 10 символов" : "Ваш пароль"}/></label>
+        <button className="primary-btn" disabled={joining}>{joining ? "Подождите…" : registering ? "Зарегистрироваться" : "Войти"}</button>
+      </form>
+      <button className="text-btn" type="button" onClick={()=>{setAuthMode(registering ? "login" : "register");setNotice("");}}>{registering ? "Уже есть аккаунт? Войти" : "Нет аккаунта? Зарегистрироваться"}</button>
+      <small>Письмо для подтверждения email пока не отправляется. Адрес появится в списке пользователей Admin, роль будет назначена после проверки.</small>
+      {notice && <div className="notice">{notice}<button onClick={() => setNotice("")} aria-label="Закрыть"><X size={15}/></button></div>}
+    </section></main>;
+  }
+  if (canWrite && portalIdentity && (portalIdentity.status !== "active" || !portalIdentity.role)) return <main className="auth-screen"><section className="panel access-request-panel"><div className="eyebrow">АККАУНТ СОЗДАН</div><h1>Ожидает назначения роли</h1><p>{portalIdentity.display_name}, ваш аккаунт {portalIdentity.email} сохранён. Admin назначит роль Spediteur, Approver или Admin.</p><small>Страница автоматически обновит статус. Пока роль не назначена, доступ к заявкам закрыт.</small><button className="primary-btn" onClick={()=>void handleLogout()}>Выйти</button></section></main>;
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><ShieldCheck size={21}/></div><div><strong>{portalConfig.portalName}</strong><small>ЛОГИСТИЧЕСКИЙ ПОРТАЛ</small></div></div>
@@ -347,11 +387,11 @@ function Portal() {
       <div className="sidebar-bottom"><div className="connection"><span className="status-dot"/><div><strong>Демо-среда</strong><small>Нет активных интеграций</small></div></div><button className="nav-item" onClick={() => setPage("Настройки")}><Settings2 size={17}/>Настройки</button><div className="profile"><div className="avatar">{role === "Spediteur" ? "SP" : role === "Approver" ? "AP" : "AD"}</div><div><strong>{role === "Admin" ? "Demo Admin / Manager" : `Demo ${role}`}</strong><small>Тестовое представление роли</small></div><ChevronDown size={14}/></div></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div className="crumb"><span>Портал оценки рисков</span><span className="slash">/</span><strong>{page}</strong></div><div className="top-actions"><label className="role-switch">Показать как<select value={role} onChange={e=>{setRole(e.target.value as DemoRole);setPage("Обзор");setSelected(null);}} disabled={!canWrite}><option>Spediteur</option><option>Approver</option><option value="Admin">Admin / Manager</option></select></label><span className="env-tag"><span className="status-dot"/> ТЕСТОВАЯ СРЕДА</span><span className={`sync-badge ${syncState}`} title={syncState === "connected" ? "Заявки и статусы загружаются из общей D1 preview-базы" : syncState === "readonly" ? "Эта версия показывает только доступные демонстрационные записи" : syncState === "error" ? "Последнее обновление не удалось" : "Устанавливается соединение с общей базой"}><span className="status-dot"/>{syncState === "connected" ? "Общие данные · синхронизация 7 сек" : syncState === "readonly" ? "Только чтение" : syncState === "error" ? "Нет связи с базой" : "Подключение…"}</span><button className="icon-button" aria-label="Помощь" onClick={() => setNotice("Прототип использует вымышленные данные. Реальные проверки не подключены.")}><CircleHelp size={18}/></button><div className="avatar small">{role === "Spediteur" ? "SP" : role === "Approver" ? "AP" : "AD"}</div></div></header>
+      <header className="topbar"><div className="crumb"><span>Портал оценки рисков</span><span className="slash">/</span><strong>{page}</strong></div><div className="top-actions"><label className="role-switch">Роль аккаунта<select value={role} onChange={e=>{setRole(e.target.value as DemoRole);setPage("Обзор");setSelected(null);}} disabled={!canWrite || Boolean(portalIdentity)}><option>Spediteur</option><option>Approver</option><option value="Admin">Admin / Manager</option></select></label><span className="env-tag"><span className="status-dot"/> ТЕСТОВАЯ СРЕДА</span><span className={`sync-badge ${syncState}`} title={syncState === "connected" ? "Заявки и статусы загружаются из общей D1 preview-базы" : syncState === "readonly" ? "Эта версия показывает только доступные демонстрационные записи" : syncState === "error" ? "Последнее обновление не удалось" : "Устанавливается соединение с общей базой"}><span className="status-dot"/>{syncState === "connected" ? "Общие данные · синхронизация 7 сек" : syncState === "readonly" ? "Только чтение" : syncState === "error" ? "Нет связи с базой" : "Подключение…"}</span><button className="icon-button" aria-label="Помощь" onClick={() => setNotice("Прототип использует вымышленные данные. Реальные проверки не подключены.")}><CircleHelp size={18}/></button><div className="avatar small">{role === "Spediteur" ? "SP" : role === "Approver" ? "AP" : "AD"}</div></div></header>
       <div className="page-content">
         <div className="demo-banner"><AlertTriangle size={16}/><div><strong>Демонстрационный режим</strong><span>All records are fictional. VIES VAT checks run only when requested; carrier, sanctions, domain and insurance checks are not connected.</span></div><Pill tone="warning">НЕ ДЛЯ РАБОТЫ С РЕАЛЬНЫМИ ДАННЫМИ</Pill></div>
-        {!portalIdentity && canWrite && <section className="panel access-request-panel"><div className="panel-heading"><div><h2>Запросить доступ к демо</h2><p>Введите вымышленные имя и email. Администратор увидит запрос и назначит роль.</p></div><Pill tone="warning">БЕЗ ВХОДА ПО EMAIL</Pill></div><form className="access-request-form" onSubmit={handleJoinPortal}><label>Имя<input required minLength={2} maxLength={100} value={joinName} onChange={event=>setJoinName(event.target.value)} placeholder="Например, Demo Reviewer"/></label><label>Email для идентификации<input required type="email" maxLength={254} value={joinEmail} onChange={event=>setJoinEmail(event.target.value)} placeholder="reviewer@example.invalid"/></label><button className="primary-btn" disabled={joining}>{joining ? "Отправка…" : "Отправить запрос"}</button></form><small>Адрес не проверяется и не получает письма в демо. Это общий preview-сценарий, а не корпоративная авторизация.</small></section>}
-        {portalIdentity && <div className="portal-identity-banner"><strong>{portalIdentity.display_name}</strong><span>{portalIdentity.email}</span><Pill tone={portalIdentity.role ? "success" : "warning"}>{portalIdentity.role || "Ожидает назначения роли"}</Pill><button className="text-btn" onClick={()=>{localStorage.removeItem("carrier-demo-user-id");setPortalIdentity(null);setRole("Spediteur");}}>Сменить демо-пользователя</button></div>}
+        }
+        {portalIdentity && <div className="portal-identity-banner"><strong>{portalIdentity.display_name}</strong><span>{portalIdentity.email}</span><Pill tone={portalIdentity.role ? "success" : "warning"}>{portalIdentity.role || "Ожидает назначения роли"}</Pill><button className="text-btn" onClick={()=>void handleLogout()}>Выйти</button></div>}
         {notice && <div className="notice"><CheckCircle2 size={16}/>{notice}<button onClick={() => setNotice("")} aria-label="Закрыть"><X size={15}/></button></div>}
         {page === "Обзор" && <>
           <div className="page-heading"><div><div className="eyebrow">{role === "Spediteur" ? "РАБОЧЕЕ МЕСТО SPEDITEUR" : role === "Approver" ? "РАБОЧЕЕ МЕСТО APPROVER" : "РАБОЧЕЕ МЕСТО ADMIN / MANAGER"}</div><h1>{role === "Spediteur" ? "Мои заявки и перевозки" : role === "Approver" ? "Очередь согласования" : "Панель Admin / Manager"}</h1><p>{role === "Spediteur" ? "Создавайте заявки, проверяйте данные перевозчика и отвечайте на запросы Approver." : role === "Approver" ? "Проверяйте документы и риски, запрашивайте сведения и фиксируйте решение." : "Управляйте демонстрационными ролями, настройками и журналом действий."}</p></div>{role === "Spediteur" && <button className="primary-btn" onClick={() => {setEditingId(null);setCompany("");setVat("");setEmail("");setFiles([]);setCustomFormValues({});setLafRequested(false);setFreightExchange("Timocom");setVehicle("");setOrigin("");setDestination("");setRemarks("");setAttachments([]);setDescription("");setLiefNr("");setLafStatus("Ещё не проверен");setTransport("Автомобильный");setShowForm(true);}}><Plus size={17}/> Новая заявка</button>}</div>
