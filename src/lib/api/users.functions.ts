@@ -110,7 +110,7 @@ export async function requirePortalActor(actorRole: string, allowedRoles: Portal
   return user;
 }
 
-export const registerPortalUser = createServerFn({ method: "POST" })
+export async function getPortalSessionUser() {\n  return sessionUser(demoDb());\n}\n\nexport const registerPortalUser = createServerFn({ method: "POST" })
   .validator(z.object({
     name: z.string().trim().min(2).max(100),
     email: z.string().trim().email().max(254),
