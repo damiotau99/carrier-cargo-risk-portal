@@ -161,7 +161,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
     ).bind(data.requestId, "OpenAI document review", data.actorRole, JSON.stringify({
       documents: supported.map(file => ({ name: file.name, category: documentCategoryLabels[file.category || ""] || "Без раздела" })),
       unsupported,
-      disclosure: "Spediteur consented in the request form to automatically send selected documents to OpenAI for analysis.",
+      disclosure: data.actorRole === "Spediteur" ? "Spediteur consented in the request form to automatically send selected documents to OpenAI for analysis." : "Approver/Admin explicitly consented to sending the selected documents to OpenAI for analysis.",
       fileTransport: "PDF and image files are included directly in the Responses API request.",
     })).run();
 
