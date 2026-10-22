@@ -20,6 +20,7 @@ export const registerPortalUser = createServerFn({ method: "POST" })
     name: z.string().trim().min(2).max(100),
     email: z.string().trim().email().max(254),
     password: z.string().min(10).max(128),
+    bootstrapSecret: z.string().max(256).optional(),
   }))
   .handler(async ({ data }) => {
     const DB = portalDb();
@@ -28,7 +29,18 @@ export const registerPortalUser = createServerFn({ method: "POST" })
       "SELECT id, email, display_name, role, status, email_verified, created_at, last_seen_at, password_hash FROM portal_users WHERE email = ?",
     ).bind(email).first<StoredUser>();
     const adminEmail = bindings().PORTAL_ADMIN_EMAIL?.trim().toLowerCase();
+    const bootstrapSecret = bindings().PORTAL_ADMIN_BOOTSTRAP_SECRET;
     const isBootstrapAdmin = Boolean(adminEmail && email === adminEmail);
+    if (isBootstrapAdmin) {
+      if (!bootstrapSecret) throw new Error("Первоначальная настройка Admin ещё не защищена. Admin должен добавить секрет PORTAL_ADMIN_BOOTSTRAP_SECRET в настройках preview.");
+      const providedHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data.bootstrapSecret || ""));
+      const expectedHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(bootstrapSecret));
+      const provided = new Uint8Array(providedHash);
+      const expected = new Uint8Array(expectedHash);
+      let difference = 0;
+      for (let index = 0; index < expected.length; index++) difference |= expected[index] ^ provided[index];
+      if (difference !== 0) throw new Error("Неверный одноразовый код первого Admin.");
+    }
     const hash = await hashPortalPassword(data.password);
     let id: string;
 
