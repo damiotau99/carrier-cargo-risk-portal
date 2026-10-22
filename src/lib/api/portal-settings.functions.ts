@@ -25,6 +25,23 @@ export const portalConfigSchema = z.object({
   portalName: z.string().trim().min(1).max(60),
   overviewHeading: z.string().trim().min(1).max(80),
   overviewDescription: z.string().trim().max(240),
+}).superRefine((config, context) => {
+  const protectedPages = new Set(["Обзор", "Заявки", "Управление ролями", "Редактор портала", "Настройки", "Журнал доказательств", "Интеграции", "Оценка рисков", "Справочник перевозчиков", "Каталог грузов", "Автоматизация регламента"]);
+  const titles = new Set<string>();
+  for (const [index, page] of config.pages.entries()) {
+    const normalized = page.title.trim().toLocaleLowerCase("ru");
+    if ([...protectedPages].some(name => name.toLocaleLowerCase("ru") === normalized)) {
+      context.addIssue({ code: "custom", path: ["pages", index, "title"], message: "Название защищённой системной страницы использовать нельзя." });
+    }
+    if (titles.has(normalized)) context.addIssue({ code: "custom", path: ["pages", index, "title"], message: "Названия пользовательских вкладок должны быть уникальными." });
+    titles.add(normalized);
+  }
+  if (new Set(config.tableColumns).size !== config.tableColumns.length) {
+    context.addIssue({ code: "custom", path: ["tableColumns"], message: "Столбец нельзя выбрать дважды." });
+  }
+  if (new Set(config.formFields.map(field => field.id)).size !== config.formFields.length) {
+    context.addIssue({ code: "custom", path: ["formFields"], message: "Идентификаторы полей формы должны быть уникальными." });
+  }
 });
 export type PortalConfig = z.infer<typeof portalConfigSchema>;
 export const defaultPortalConfig: PortalConfig = {
