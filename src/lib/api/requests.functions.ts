@@ -47,7 +47,6 @@ export const checkVatWithVies = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     await requirePortalActor(data.actorRole);
-    await requirePortalActor(data.actorRole);
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
