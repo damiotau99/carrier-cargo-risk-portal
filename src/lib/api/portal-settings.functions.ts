@@ -62,6 +62,15 @@ export const portalConfigSchema = z.object({
 });
 export type PortalConfig = z.infer<typeof portalConfigSchema>;
 
+function parseSavedPortalConfig(json: string): PortalConfig {
+  const config = portalConfigSchema.parse(JSON.parse(json));
+  if (config.tableColumns.includes("freightExchange") || config.tableColumns.length >= 10) return config;
+  return {
+    ...config,
+    tableColumns: [...config.tableColumns.slice(0, 3), "freightExchange", ...config.tableColumns.slice(3)],
+  };
+}
+
 
 function demoDb() {
   const { DB, APP_ENV, HF_ENV, LOCAL_DEMO_WRITES } = bindings();
@@ -88,8 +97,8 @@ export const getPortalSettings = createServerFn({ method: "GET" }).handler(async
   }
   try {
     return {
-      draft: portalConfigSchema.parse(JSON.parse(saved.draft_json)),
-      published: portalConfigSchema.parse(JSON.parse(saved.published_json)),
+      draft: parseSavedPortalConfig(saved.draft_json),
+      published: parseSavedPortalConfig(saved.published_json),
       canEdit: true,
     };
   } catch {
