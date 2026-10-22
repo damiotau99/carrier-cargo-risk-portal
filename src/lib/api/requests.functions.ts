@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { bindings } from "../bindings.server";
+import { getPortalSessionUser, requirePortalActor } from "./users.functions";
 
 type DocumentMeta = { id: string; name: string; contentType: string; size: number; category?: "license" | "insurance_payment" | "caf" };
 type DemoActor = "Spediteur" | "Approver" | "Admin";
@@ -28,6 +29,8 @@ function requireDemoWrites() {
 export const listRequests = createServerFn({ method: "GET" }).handler(async () => {
   const { DB } = bindings();
   if (!demoWritesEnabled() || !DB) { const events: AuditEntry[] = []; return { requests: demoSeed, events, canWrite: false }; }
+  const actor = await getPortalSessionUser();
+  if (!actor || actor.status !== "active" || !actor.role) return { requests: [], events: [], canWrite: true };
   const rows = await DB.prepare("SELECT data_json FROM cargo_requests ORDER BY updated_at DESC").all<{ data_json: string }>();
   if (!rows.results.length) {
     const statements = demoSeed.map((row) => DB.prepare("INSERT OR IGNORE INTO cargo_requests (id, data_json) VALUES (?, ?)").bind(row.id, JSON.stringify(row)));
@@ -43,6 +46,7 @@ export const checkVatWithVies = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
