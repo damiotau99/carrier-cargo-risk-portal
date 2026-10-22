@@ -94,7 +94,7 @@ export const checkVatWithVies = createServerFn({ method: "POST" })
   });
 
 export const checkPolishKrs = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]), krs: z.string().trim().regex(/^\d{10}$/).optional().or(z.literal("")) }))
+  .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
@@ -105,7 +105,7 @@ export const checkPolishKrs = createServerFn({ method: "POST" })
     const checkedAt = new Date().toISOString();
     const rawVat = String(request.vat || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     const nip = rawVat.startsWith("PL") ? rawVat.slice(2) : rawVat;
-    let krs = data.krs || String(request.krs || "").replace(/\D/g, "");
+    let krs = "";
     let whitelistUrl: string | undefined;
     let check: KrsCheck | undefined;
 
@@ -123,7 +123,7 @@ export const checkPolishKrs = createServerFn({ method: "POST" })
           check = { status: "unavailable", krs: "", checkedAt, nip, message: `Реестр VAT временно вернул HTTP ${whitelistResponse.status}; KRS не проверен.`, sourceUrl: whitelistUrl };
         }
       }
-      if (!krs && !check) check = { status: "unavailable", krs: "", checkedAt, nip: /^\d{10}$/.test(nip) ? nip : undefined, message: "Для автоматического поиска KRS нужен польский VAT/NIP из 10 цифр или введённый номер KRS. Результат не отрицательный.", sourceUrl: "https://wl-api.mf.gov.pl/" };
+      if (!krs && !check) check = { status: "unavailable", krs: "", checkedAt, nip: /^\d{10}$/.test(nip) ? nip : undefined, message: "Для автоматического поиска KRS нужен польский VAT/NIP из 10 цифр. Результат не отрицательный.", sourceUrl: "https://wl-api.mf.gov.pl/" };
       if (krs) {
         const sourceUrl = `https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/${krs}?rejestr=P&format=json`;
         const response = await fetch(sourceUrl, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
@@ -167,7 +167,7 @@ export const saveRequest = createServerFn({ method: "POST" })
     if (previous && ["Утверждено", "Отклонено"].includes(String(previous.status))) throw new Error("Решённую заявку нельзя редактировать.");
     const lafRequested = data.request.lafRequested === true;
     const processStatus = lafRequested ? "08.5 LAF for Manager approval!" : "01. For verification";
-    const request = { ...data.request, id: id || `DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, status: previous?.status === "Недостающие сведения" ? "На согласовании" : previous?.status || "На согласовании", createdByRole: previous?.createdByRole || "Spediteur", approverNote: previous?.status === "Недостающие сведения" ? "" : previous?.approverNote || "", managerApproval: false, processStatus, lafRequested, documents: previous?.documents || [], date: new Date().toISOString() } as RequestData;
+    const request = { ...data.request, id: id || `DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, status: previous?.status === "Недостающие сведения" ? "На согласовании" : previous?.status || "На согласовании", createdByRole: previous?.createdByRole || "Spediteur", createdByName: previous?.createdByName || data.request.createdByName || "Demo Spediteur", createdByEmail: previous?.createdByEmail || data.request.createdByEmail || "", approverNote: previous?.status === "Недостающие сведения" ? "" : previous?.approverNote || "", managerApproval: false, processStatus, lafRequested, documents: previous?.documents || [], date: new Date().toISOString() } as RequestData;
     const eventType = previous ? "Заявка изменена" : "Заявка создана и отправлена на согласование";
     await DB.batch([
       DB.prepare("INSERT INTO cargo_requests (id, data_json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json, updated_at = datetime('now')").bind(request.id, JSON.stringify(request)),
