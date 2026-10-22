@@ -469,7 +469,7 @@ function RequestTable({rows,onSelect,compact=false,columns=defaultPortalConfig.t
   return <div className="table-wrap"><table><thead><tr>{columns.map(key=><th key={key}>{labels[key]}</th>)}<th></th></tr></thead><tbody>{rows.map(r=>{
     const cells: Record<PortalConfig["tableColumns"][number],React.ReactNode> = {
       company:<div className="company-cell"><div className="company-icon"><Building2 size={16}/></div><div><strong>{r.company}</strong><small>{r.id} · {r.country}</small>{r.createdByName && <small>Заявку добавил: {r.createdByName}</small>}{r.lafRequested&&<small className="route-subline"><Pill tone="high">LAF · собственная ответственность</Pill></small>}</div></div>,
-      country:<Pill tone="neutral">{r.transportCountry||r.country}</Pill>,
+      country:<Pill tone="neutral">{r.country}</Pill>,
       vehicle:<span className="vehicle-number">{r.vehicle||"Не указано"}</span>,
       freightExchange:<Pill tone="neutral">{r.freightExchange||"Не указана"}</Pill>,
       cargo:<><span className="cargo-name">{r.goods}</span><small className="route-subline">{r.origin||"Отправление не указано"} → {r.destination||"Назначение не указано"}</small></>,
