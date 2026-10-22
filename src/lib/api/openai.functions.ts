@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { bindings } from "../bindings.server";
-import { requirePortalActor } from "./users.functions";
+import { requirePortalActor } from "../auth.server";
 
 type StoredRequest = {
   company?: string; country?: string; vat?: string; vehicle?: string; transport?: string;
