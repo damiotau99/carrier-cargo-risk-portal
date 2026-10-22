@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { bindings } from "../bindings.server";
+import { defaultPortalConfig } from "../portal-config";
 
 const pageSchema = z.object({
   id: z.string().min(1).max(48),
@@ -44,14 +45,7 @@ export const portalConfigSchema = z.object({
   }
 });
 export type PortalConfig = z.infer<typeof portalConfigSchema>;
-export const defaultPortalConfig: PortalConfig = {
-  pages: [],
-  tableColumns: ["company", "country", "vehicle", "cargo", "value", "carrierRisk", "cargoRisk", "status", "managerApproval"],
-  formFields: [],
-  portalName: "Портал оценки рисков",
-  overviewHeading: "Рабочее пространство перевозок",
-  overviewDescription: "Общие заявки, статусы и сведения команды.",
-};
+
 
 function demoDb() {
   const { DB, APP_ENV, HF_ENV, LOCAL_DEMO_WRITES } = bindings();
