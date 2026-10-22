@@ -50,3 +50,8 @@
 .auth-screen .access-request-form input { min-height: 44px; border: 1px solid #cfdae8; border-radius: 8px; background: white; padding: 0 12px; color: #142f4d; }
 .auth-screen .text-btn { margin: 6px 0 14px; }
 .auth-screen small { display: block; line-height: 1.55; color: #61758e; }
+.ai-case-snapshot,.ai-next-step{margin:10px 0;padding:10px 12px;background:#f5f8fc;border:1px solid #e4ebf4;border-radius:7px}
+.ai-case-snapshot>div{display:grid;grid-template-columns:minmax(70px,.35fr) minmax(0,1fr);gap:6px 10px;font-size:11px}
+.ai-case-snapshot span{color:#718198}.ai-case-snapshot strong{color:#34465c;overflow-wrap:anywhere}
+.ai-next-step{background:#eef8f2;border-color:#d7ecdf}.ai-next-step p{margin:4px 0;color:#315b43;font-size:11px;line-height:1.5}
+.document-ai-report a{color:#245f99;text-decoration:underline}
