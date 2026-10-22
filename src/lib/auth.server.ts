@@ -15,7 +15,7 @@ export type PortalUser = {
 
 const SESSION_COOKIE = "__Host-carrier-portal";
 const SESSION_SECONDS = 14 * 24 * 60 * 60;
-const PASSWORD_ITERATIONS = 210_000;
+const PASSWORD_ITERATIONS = 100_000;
 const encoder = new TextEncoder();
 
 export function portalDb() {
