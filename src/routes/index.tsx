@@ -64,6 +64,7 @@ function Portal() {
   const [joinName, setJoinName] = useState("");
   const [joinEmail, setJoinEmail] = useState("");
   const [joinPassword, setJoinPassword] = useState("");
+  const [joinBootstrapSecret, setJoinBootstrapSecret] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [joining, setJoining] = useState(false);
   const [roleDrafts, setRoleDrafts] = useState<Record<string, DemoRole>>({});
@@ -197,11 +198,11 @@ function Portal() {
     if (!canWrite) { setNotice("Регистрация доступна только в изолированной demo-среде."); return; }
     setJoining(true);
     try {
-      const result = await registerPortalUser({ data: { name: joinName, email: joinEmail, password: joinPassword } });
+      const result = await registerPortalUser({ data: { name: joinName, email: joinEmail, password: joinPassword, bootstrapSecret: joinBootstrapSecret || undefined } });
       const user = result.user as PortalUser;
       setPortalIdentity(user);
       if (user.role) setRole(user.role);
-      setJoinName(""); setJoinEmail(""); setJoinPassword("");
+      setJoinName(""); setJoinEmail(""); setJoinPassword(""); setJoinBootstrapSecret("");
       setNotice(user.status === "active" && user.role ? `Аккаунт создан. Вы вошли как ${user.role}.` : "Аккаунт создан. Дождитесь назначения роли Admin.");
     } catch (error) { setNotice(error instanceof Error ? error.message : "Не удалось отправить запрос доступа."); }
     finally { setJoining(false); }
@@ -370,6 +371,7 @@ function Portal() {
       <form className="access-request-form" onSubmit={registering ? handleJoinPortal : handleLogin}>
         {registering && <label>Имя<input required minLength={2} maxLength={100} autoComplete="name" value={joinName} onChange={event=>setJoinName(event.target.value)} placeholder="Имя и фамилия"/></label>}
         <label>Email<input required type="email" maxLength={254} autoComplete="email" value={joinEmail} onChange={event=>setJoinEmail(event.target.value)} placeholder="name@company.com"/></label>
+        {registering && <label>Код первого Admin (только для первоначального администратора)<input type="password" maxLength={256} autoComplete="off" value={joinBootstrapSecret} onChange={event=>setJoinBootstrapSecret(event.target.value)} placeholder="Не нужен обычным пользователям"/></label>}
         <label>Пароль<input required type="password" minLength={registering ? 10 : 1} maxLength={128} autoComplete={registering ? "new-password" : "current-password"} value={joinPassword} onChange={event=>setJoinPassword(event.target.value)} placeholder={registering ? "Не менее 10 символов" : "Ваш пароль"}/></label>
         <button className="primary-btn" disabled={joining}>{joining ? "Подождите…" : registering ? "Зарегистрироваться" : "Войти"}</button>
       </form>
