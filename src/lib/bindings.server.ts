@@ -26,6 +26,9 @@ type AppEnv = {
   APP_ENV?: string;
   APP_SLUG?: string;
   LOCAL_DEMO_WRITES?: string;
+  // Email address allowed to bootstrap the first preview Admin account.
+  PORTAL_ADMIN_EMAIL?: string;
+  PORTAL_ADMIN_BOOTSTRAP_SECRET?: string;
   // Set only as a Cloudflare Worker secret in the preview environment.
   OPENAI_API_KEY?: string;
 };

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { D1Database } from "@cloudflare/workers-types";
 import { bindings } from "../bindings.server";
+import { requirePortalActor } from "../auth.server";
 import { defaultPortalConfig } from "../portal-config";
 
 const pageSchema = z.object({
@@ -108,7 +109,7 @@ export const getPortalSettings = createServerFn({ method: "GET" }).handler(async
 export const savePortalSettings = createServerFn({ method: "POST" })
   .validator(z.object({ actorRole: z.literal("Admin"), action: z.enum(["draft", "publish"]), config: portalConfigSchema }))
   .handler(async ({ data }) => {
-    if (data.actorRole !== "Admin") throw new Error("Редактор доступен только Admin.");
+    await requirePortalActor(data.actorRole, ["Admin"]);
     const DB = demoDb();
     await ensureSettingsTable(DB);
     const json = JSON.stringify(data.config);

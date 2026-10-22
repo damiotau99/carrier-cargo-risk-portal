@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { bindings } from "../bindings.server";
+import { getPortalSessionUser, requirePortalActor } from "../auth.server";
 
 type DocumentMeta = { id: string; name: string; contentType: string; size: number; category?: "license" | "insurance_payment" | "caf" };
 type DemoActor = "Spediteur" | "Approver" | "Admin";
@@ -28,6 +29,8 @@ function requireDemoWrites() {
 export const listRequests = createServerFn({ method: "GET" }).handler(async () => {
   const { DB } = bindings();
   if (!demoWritesEnabled() || !DB) { const events: AuditEntry[] = []; return { requests: demoSeed, events, canWrite: false }; }
+  const actor = await getPortalSessionUser();
+  if (!actor || actor.status !== "active" || !actor.role) return { requests: [], events: [], canWrite: true };
   const rows = await DB.prepare("SELECT data_json FROM cargo_requests ORDER BY updated_at DESC").all<{ data_json: string }>();
   if (!rows.results.length) {
     const statements = demoSeed.map((row) => DB.prepare("INSERT OR IGNORE INTO cargo_requests (id, data_json) VALUES (?, ?)").bind(row.id, JSON.stringify(row)));
@@ -43,6 +46,7 @@ export const checkVatWithVies = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
@@ -97,6 +101,7 @@ export const checkPolishKrs = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
@@ -160,6 +165,7 @@ export const saveRequest = createServerFn({ method: "POST" })
   .validator(z.object({ request: z.record(z.string(), z.unknown()), actorRole: z.enum(["Spediteur", "Approver"]) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
     if (data.actorRole !== "Spediteur") throw new Error("Заявку может создать или изменить только Spediteur.");
     const id = String(data.request.id || "");
     const existing = id ? await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(id).first<{ data_json: string }>() : null;
@@ -180,15 +186,16 @@ export const updateRequestWorkflow = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().min(1), action: z.enum(["request_info", "approve", "reject"]), actorRole: z.enum(["Spediteur", "Approver"]), note: z.string().max(2000) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
     if (data.actorRole !== "Approver") throw new Error("Рассматривать, утверждать и отклонять заявки может только Approver.");
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
     if (request.status !== "На согласовании") throw new Error("Решение доступно только по заявке на согласовании.");
-    if (data.action === "approve" && request.managerApproval !== true) throw new Error("Заявку нельзя утвердить без отметки Manager Approval.");
+    if (data.action === "approve" && request.lafRequested === true && request.managerApproval !== true) throw new Error("Для заявки с LAF перед решением Approver Admin / Manager должен подтвердить Manager Approval.");
     const status = data.action === "approve" ? "Утверждено" : data.action === "reject" ? "Отклонено" : "Недостающие сведения";
     const eventType = data.action === "approve" ? "Approver утвердил заявку" : data.action === "reject" ? "Approver отклонил заявку" : "Approver запросил недостающие сведения";
-    const updated = { ...request, status, approverNote: data.note, decisionByRole: "Approver", decisionAt: new Date().toISOString() };
+    const updated = { ...request, status, ...(data.action === "approve" ? { processStatus: "01.1 Approve - need added to ABONA" } : {}), approverNote: data.note, decisionByRole: "Approver", decisionAt: new Date().toISOString() };
     await DB.batch([
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
       DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(data.id, eventType, data.actorRole, data.note),
@@ -203,6 +210,7 @@ export const updateAdminReviewFields = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().min(1), actorRole: z.literal("Admin"), managerApproval: z.boolean(), processStatus: z.enum(adminReviewStatuses) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
     if (data.actorRole !== "Admin") throw new Error("Поля Manager Approval и статус проверки может менять только Admin / Manager Approver.");
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
@@ -226,6 +234,7 @@ export const updateProcessStatus = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
@@ -246,6 +255,7 @@ export const updateCarrierFields = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().min(1), actorRole: z.enum(["Spediteur", "Approver", "Admin"]), abonaStatus: z.enum(allowedAbonaStatuses), carrierCategory: z.enum(allowedCarrierCategories) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
@@ -278,6 +288,7 @@ export const uploadRequestDocument = createServerFn({ method: "POST" })
   .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), category: z.enum(["license", "insurance_payment", "caf"]), base64: z.string().max(1_398_104) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.requestId).first<{ data_json: string }>();
     if (!found) throw new Error("Сначала сохраните заявку, затем прикрепите документы.");
     const request = JSON.parse(found.data_json) as RequestData;
@@ -307,6 +318,7 @@ export const downloadRequestDocument = createServerFn({ method: "POST" })
   .validator(z.object({ requestId: z.string().min(1).max(100), documentId: z.string().uuid(), actorRole: z.enum(["Approver", "Admin"]) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
     if (!["Approver", "Admin"].includes(data.actorRole)) throw new Error("Скачивать документы для ручной проверки могут только Approver и Manager.");
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.requestId).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");

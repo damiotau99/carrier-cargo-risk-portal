@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { bindings } from "../bindings.server";
+import { requirePortalActor } from "../auth.server";
 
 type StoredRequest = {
   company?: string; country?: string; vat?: string; vehicle?: string; transport?: string;
@@ -101,6 +102,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
     if (!DB || APP_ENV !== "demo" || HF_ENV !== "dev" || LOCAL_DEMO_WRITES !== "true") {
       throw new Error("AI-проверка документов доступна только в изолированной demo-среде.");
     }
+    await requirePortalActor(data.actorRole, ["Approver", "Admin"]);
     if (!OPENAI_API_KEY) throw new Error("В Cloudflare Preview не задан секрет OPENAI_API_KEY.");
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?")
       .bind(data.requestId).first<{ data_json: string }>();
