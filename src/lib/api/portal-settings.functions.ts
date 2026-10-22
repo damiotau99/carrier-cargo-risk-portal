@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { D1Database } from "@cloudflare/workers-types";
 import { bindings } from "../bindings.server";
-import { requirePortalActor } from "./users.functions";
+import { requirePortalActor } from "../auth.server";
 import { defaultPortalConfig } from "../portal-config";
 
 const pageSchema = z.object({
