@@ -949,6 +949,63 @@ function Portal() {
   const [customFormValues, setCustomFormValues] = useState<Record<string,string>>({});
   useEffect(() => { const saved = window.localStorage.getItem("portal-language"); if (saved === "ru" || saved === "en" || saved === "pl") setLanguage(saved); }, []);
   useEffect(() => { document.documentElement.lang = language; document.title = language === "en" ? "Carrier and cargo risk portal | Preview" : language === "pl" ? "Portal oceny ryzyka przewoźników i ładunków | Podgląd" : "Портал оценки рисков перевозчиков и грузов | Тестовая среда"; }, [language]);
+  useEffect(() => {
+    if (language === "ru") return;
+    const dictionary = interfaceTranslations[language];
+    const regionCodes = countryCodes.filter(code => countryNames.of(code) && code !== countryNames.of(code));
+    const localizeText = (raw: string) => {
+      const leading = raw.slice(0, raw.length - raw.trimStart().length);
+      const trailing = raw.slice(raw.trimEnd().length);
+      const trimmed = raw.trim();
+      if (!trimmed) return raw;
+      const required = trimmed.endsWith(" *");
+      const key = required ? trimmed.slice(0, -2) : trimmed;
+      const direct = dictionary[key] || translateDynamicText(key, language);
+      if (direct) return leading + direct + (required ? " *" : "") + trailing;
+      if (regionCodes.includes(regionCodes.find(code => countryNames.of(code) === trimmed) || "")) {
+        const code = regionCodes.find(item => countryNames.of(item) === trimmed)!;
+        return leading + (new Intl.DisplayNames([language], { type: "region" }).of(code) || trimmed) + trailing;
+      }
+      return regionCodes.reduce((value, code) => value.replaceAll(countryNames.of(code)!, new Intl.DisplayNames([language], { type: "region" }).of(code) || countryNames.of(code) || code), raw);
+    };
+    const visit = (root: Node) => {
+      if (root.nodeType === Node.TEXT_NODE && root.nodeValue) {
+        const next = localizeText(root.nodeValue);
+        if (next !== root.nodeValue) root.nodeValue = next;
+      }
+      if (root.nodeType === Node.ELEMENT_NODE) {
+        const element = root as Element;
+        for (const attribute of ["placeholder", "title", "aria-label", "alt"]) {
+          const value = element.getAttribute(attribute);
+          if (value) {
+            const next = localizeText(value);
+            if (next !== value) element.setAttribute(attribute, next);
+          }
+        }
+      }
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (!node.nodeValue) continue;
+        const next = localizeText(node.nodeValue);
+        if (next !== node.nodeValue) node.nodeValue = next;
+      }
+    };
+    visit(document.body);
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === "attributes") {
+          if (record.target instanceof Element) visit(record.target);
+        } else if (record.type === "characterData") {
+          visit(record.target);
+        } else {
+          for (const node of record.addedNodes) visit(node);
+        }
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title", "aria-label", "alt"] });
+    return () => observer.disconnect();
+  }, [language]);
   function changeLanguage(next: PortalLanguage) { setLanguage(next); window.localStorage.setItem("portal-language", next); }
   useEffect(() => {
     let active = true;
