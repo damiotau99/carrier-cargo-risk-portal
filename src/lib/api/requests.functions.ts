@@ -284,7 +284,7 @@ export const updateCarrierFields = createServerFn({ method: "POST" })
     return { request: updated, event };
   });
 
-const maxDocumentBytes = 5 * 1024 * 1024;
+const maxDocumentBytes = 10 * 1024 * 1024;
 const documentTypes: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
 function decodeBase64(value: string) {
   const binary = atob(value);
@@ -314,7 +314,7 @@ async function ensureDocumentChunkTable(DB: D1Database) {
 }
 
 export const uploadRequestDocument = createServerFn({ method: "POST" })
-  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), category: z.enum(["license", "insurance_payment", "caf"]), base64: z.string().max(6_990_508) }))
+  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), category: z.enum(["license", "insurance_payment", "caf"]), base64: z.string().max(13_981_016) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     await requirePortalActor(data.actorRole);
@@ -328,7 +328,7 @@ export const uploadRequestDocument = createServerFn({ method: "POST" })
     const contentType = documentTypes[extension];
     if (!contentType) throw new Error("Поддерживаются только PDF, PNG, JPG, DOC и DOCX.");
     const bytes = decodeBase64(data.base64);
-    if (!bytes.length || bytes.byteLength > maxDocumentBytes) throw new Error("Каждый файл должен быть не пустым и не больше 5 МБ.");
+    if (!bytes.length || bytes.byteLength > maxDocumentBytes) throw new Error("Каждый файл должен быть не пустым и не больше 10 МБ.");
     const id = crypto.randomUUID();
     const document: DocumentMeta = { id, name: safeName, contentType, size: bytes.byteLength, category: data.category };
     const documents = [...(Array.isArray(request.documents) ? request.documents as unknown as DocumentMeta[] : []), document];
