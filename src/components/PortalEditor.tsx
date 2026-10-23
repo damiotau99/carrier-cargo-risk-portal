@@ -20,6 +20,7 @@ export function PortalEditor({ config, onChange, onSave, saving, notice }: {
   const [newTitle, setNewTitle] = useState("");
   const [preview, setPreview] = useState(false);
   const [countryToAdd, setCountryToAdd] = useState("");
+  const [newStatusLabel, setNewStatusLabel] = useState("");
   const [countryFilter, setCountryFilter] = useState("");
   const patchPage = (id: string, patch: Partial<PortalConfig["pages"][number]>) =>
     onChange({ ...config, pages: config.pages.map(page => page.id === id ? { ...page, ...patch } : page) });
@@ -43,6 +44,16 @@ export function PortalEditor({ config, onChange, onSave, saving, notice }: {
     if (!countryToAdd || config.countryCodes.includes(countryToAdd)) return;
     onChange({ ...config, countryCodes: [...config.countryCodes, countryToAdd].sort() });
     setCountryToAdd("");
+  }
+  const protectedStatuses = new Set(["01. For verification", "01.1 Approve - need added to ABONA", "08.5 LAF for Manager approval!"]);
+  function patchStatus(value: string, label: string) {
+    onChange({ ...config, processStatuses: config.processStatuses.map(item => item.value === value ? { ...item, label } : item) });
+  }
+  function addStatus() {
+    const label = newStatusLabel.trim();
+    if (!label || config.processStatuses.length >= 30) return;
+    onChange({ ...config, processStatuses: [...config.processStatuses, { value: `custom:${crypto.randomUUID()}`, label, color: "#dbeafe" }] });
+    setNewStatusLabel("");
   }
   function patchCargoRule(id: string, patch: Partial<PortalConfig["cargoRules"][number]>) {
     onChange({ ...config, cargoRules: config.cargoRules.map(rule => rule.id === id ? { ...rule, ...patch } : rule) });
@@ -73,6 +84,10 @@ export function PortalEditor({ config, onChange, onSave, saving, notice }: {
         <section className="panel editor-section"><div className="panel-heading"><div><h2>Страны перевозчиков</h2><p>Все страны можно добавлять и убирать из формы заявки.</p></div><span className="pill neutral">Активно: {config.countryCodes.length}</span></div>
       <div className="editor-add-page"><select value={countryToAdd} onChange={e=>setCountryToAdd(e.target.value)}><option value="">Выберите страну для добавления</option>{countries.filter(item=>!config.countryCodes.includes(item.code)).map(item=><option key={item.code} value={item.code}>{item.name}</option>)}</select><button className="secondary-btn" onClick={addCountry} disabled={!countryToAdd}>Добавить страну</button><label>Фильтр<input value={countryFilter} onChange={e=>setCountryFilter(e.target.value)} placeholder="Найти страну"/></label></div>
       <div className="editor-check-list">{config.countryCodes.map(code=>countries.find(item=>item.code===code)).filter((item):item is {code:string;name:string}=>item !== undefined && item.name.toLocaleLowerCase("ru").includes(countryFilter.toLocaleLowerCase("ru"))).map(item=><label key={item.code}>{item.name}<button className="secondary-btn danger-btn" onClick={()=>onChange({...config,countryCodes:config.countryCodes.filter(code=>code!==item.code)})} disabled={config.countryCodes.length<=1}>Убрать</button></label>)}</div>
+    </section>
+    <section className="panel editor-section"><div className="panel-heading"><div><h2>Статусы проверки</h2><p>Изменения списка сохраняются для всей команды. Системные статусы первого этапа, Manager Approval и LAF защищены.</p></div><span className="pill neutral">Статусов: {config.processStatuses.length}</span></div>
+      <div className="editor-add-page"><input maxLength={80} value={newStatusLabel} onChange={e=>setNewStatusLabel(e.target.value)} placeholder="Название нового статуса"/><button className="secondary-btn" onClick={addStatus} disabled={!newStatusLabel.trim()||config.processStatuses.length>=30}>Добавить статус</button></div>
+      <div className="editor-page-list">{config.processStatuses.map(status=><article className="editor-form-field" key={status.value}><label>Название<input maxLength={80} value={status.label} onChange={e=>patchStatus(status.value,e.target.value)} disabled={protectedStatuses.has(status.value)}/></label><label>Цвет<input type="color" value={/^#[0-9a-f]{6}$/i.test(status.color)?status.color:"#dbeafe"} onChange={e=>onChange({...config,processStatuses:config.processStatuses.map(item=>item.value===status.value?{...item,color:e.target.value}:item)})}/></label><button className="secondary-btn danger-btn" onClick={()=>onChange({...config,processStatuses:config.processStatuses.filter(item=>item.value!==status.value)})} disabled={config.processStatuses.length<=1||protectedStatuses.has(status.value)}>Удалить</button>{protectedStatuses.has(status.value)&&<small className="field-help">Системный статус — нельзя удалить или переименовать.</small>}</article>)}</div>
     </section>
     <section className="panel editor-section"><div className="panel-heading"><div><h2>Каталог грузов и оценка риска</h2><p>Меняйте список в форме Spediteur, уровень ликвидности и отметку дорогого груза.</p></div><button className="secondary-btn" onClick={()=>onChange({...config,cargoRules:[...config.cargoRules,{id:crypto.randomUUID().slice(0,12),name:"Новый товар",liquidity:"Unknown",note:"Требуется оценка",highValue:false}]})} disabled={config.cargoRules.length>=200}>Добавить товар</button></div>
       <label>Порог дорогого груза (EUR)<input type="number" min={1} max={100000000} value={config.highValueThreshold} onChange={e=>onChange({...config,highValueThreshold:Number(e.target.value)||1})}/><small className="field-help">Стоимость выше порога или отметка товара ниже добавит HIGH VALUE к заявке.</small></label>
