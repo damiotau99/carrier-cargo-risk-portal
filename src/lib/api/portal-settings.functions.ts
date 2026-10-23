@@ -30,6 +30,7 @@ export const portalConfigSchema = z.object({
   overviewDescription: z.string().trim().max(240),
   countryCodes: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(300).default(defaultPortalConfig.countryCodes),
   highValueThreshold: z.number().int().min(1).max(100000000).default(defaultPortalConfig.highValueThreshold),
+  processStatuses: z.array(z.object({ value: z.string().min(1).max(80), label: z.string().trim().min(1).max(80), color: z.string().regex(/^#[0-9a-fA-F]{6}$/) })).min(1).max(30).default(defaultPortalConfig.processStatuses),
   cargoRules: z.array(z.object({
     id: z.string().min(1).max(48),
     name: z.string().trim().min(1).max(80),
@@ -51,6 +52,13 @@ export const portalConfigSchema = z.object({
   if (new Set(config.tableColumns).size !== config.tableColumns.length) {
     context.addIssue({ code: "custom", path: ["tableColumns"], message: "Столбец нельзя выбрать дважды." });
   }
+  if (new Set(config.processStatuses.map(status => status.value)).size !== config.processStatuses.length || new Set(config.processStatuses.map(status => status.label.toLocaleLowerCase("ru"))).size !== config.processStatuses.length) {
+    context.addIssue({ code: "custom", path: ["processStatuses"], message: "Статусы должны иметь уникальные значения и названия." });
+  }
+  const requiredStatuses = ["01. For verification", "01.1 Approve - need added to ABONA", "08.5 LAF for Manager approval!"];
+  for (const value of requiredStatuses) {
+    if (!config.processStatuses.some(status => status.value === value)) context.addIssue({ code: "custom", path: ["processStatuses"], message: "Нельзя удалить системный статус: " + value });
+  }
   if (new Set(config.countryCodes).size !== config.countryCodes.length) {
     context.addIssue({ code: "custom", path: ["countryCodes"], message: "Страна не может быть включена дважды." });
   }
@@ -64,7 +72,8 @@ export const portalConfigSchema = z.object({
 export type PortalConfig = z.infer<typeof portalConfigSchema>;
 
 function parseSavedPortalConfig(json: string): PortalConfig {
-  const config = portalConfigSchema.parse(JSON.parse(json));
+  const saved = JSON.parse(json) as Partial<PortalConfig>;
+  const config = portalConfigSchema.parse({ ...saved, processStatuses: saved.processStatuses ?? defaultPortalConfig.processStatuses });
   if (config.tableColumns.includes("freightExchange") || config.tableColumns.length >= 10) return config;
   return {
     ...config,
