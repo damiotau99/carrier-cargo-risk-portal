@@ -809,6 +809,16 @@ const interfaceTranslations: Record<Exclude<PortalLanguage, "ru">, Record<string
     "Проверки:":"Kontrole:"
   }
 };
+function translateDictionaryText(text: string, dictionary: Record<string, string>): string | undefined {
+  if (dictionary[text]) return dictionary[text];
+  let translated = text;
+  const entries = Object.entries(dictionary).filter(([source]) => source.length >= 3).sort((a,b) => b[0].length-a[0].length);
+  for (const [source, target] of entries) {
+    const escaped = source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    translated = translated.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu"), target);
+  }
+  return translated === text ? undefined : translated;
+}
 function translateDynamicText(text: string, language: PortalLanguage): string | undefined {
   const patterns: Array<[RegExp, (match: RegExpMatchArray) => string]> = language === "en" ? [
     [/^Admin назначил вам роль (.+)\. Роль сохранена в D1\.$/, m => `Admin assigned you the role ${m[1]}. Role saved in D1.`],
@@ -848,8 +858,7 @@ function localizeNode(node: React.ReactNode, language: PortalLanguage): React.Re
       const trimmed = child.trim();
       const required = trimmed.endsWith(" *");
       const key = required ? trimmed.slice(0, -2) : trimmed;
-      let translated = dictionary[key];
-      if (!translated) translated = translateDynamicText(key, language) || "";
+      let translated = translateDictionaryText(key, dictionary) || translateDynamicText(key, language) || "";
       if (!translated) {
         const codes = countryCodes.filter(code => countryNames.of(code) && code !== countryNames.of(code));
         if (codes.some(code => countryNames.of(code) === trimmed)) {
@@ -960,7 +969,7 @@ function Portal() {
       if (!trimmed) return raw;
       const required = trimmed.endsWith(" *");
       const key = required ? trimmed.slice(0, -2) : trimmed;
-      const direct = dictionary[key] || translateDynamicText(key, language);
+      const direct = translateDictionaryText(key, dictionary) || translateDynamicText(key, language);
       if (direct) return leading + direct + (required ? " *" : "") + trailing;
       if (regionCodes.includes(regionCodes.find(code => countryNames.of(code) === trimmed) || "")) {
         const code = regionCodes.find(item => countryNames.of(item) === trimmed)!;
