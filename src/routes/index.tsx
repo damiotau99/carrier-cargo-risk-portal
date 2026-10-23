@@ -801,6 +801,37 @@ const interfaceTranslations: Record<Exclude<PortalLanguage, "ru">, Record<string
 "Отклонить":"Odrzuć"
   }
 };
+function translateDynamicText(text: string, language: PortalLanguage): string | undefined {
+  const patterns: Array<[RegExp, (match: RegExpMatchArray) => string]> = language === "en" ? [
+    [/^Admin назначил вам роль (.+)\. Роль сохранена в D1\.$/, m => `Admin assigned you the role ${m[1]}. Role saved in D1.`],
+    [/^Аккаунт создан\. Вы вошли как (.+)\.$/, m => `Account created. You are signed in as ${m[1]}.`],
+    [/^Вы вошли как (.+)\.$/, m => `You are signed in as ${m[1]}.`],
+    [/^Удалить участника (.+)\? Его сеансы завершатся\. Связанные заявки и журнал действий сохранятся\.$/, m => `Remove member ${m[1]}? Their sessions will end. Related requests and activity history will be retained.`],
+    [/^Аккаунт (.+) удалён\. Связанные заявки и журнал действий сохранены\.$/, m => `Account ${m[1]} removed. Related requests and activity history were retained.`],
+    [/^Статус ABONA записан вручную: (.+)$/, m => `ABONA status entered manually: ${m[1]}`],
+    [/^Документ «(.+)» скачан для ручной проверки\.$/, m => `Document “${m[1]}” downloaded for manual review.`],
+    [/^Детали заявки (.+)$/, m => `Request details: ${m[1]}`],
+    [/^Демо-роль для (.+)$/, m => `Demo role for ${m[1]}`],
+    [/^Заявка сохранена\. Изменения доступны команде проверки\.(.*)$/, m => `Request saved. Changes are available to the review team.${m[1].replace("Проверки:", "Checks:")}`]
+  ] : [
+    [/^Admin назначил вам роль (.+)\. Роль сохранена в D1\.$/, m => `Admin przypisał Ci rolę ${m[1]}. Rolę zapisano w D1.`],
+    [/^Аккаунт создан\. Вы вошли как (.+)\.$/, m => `Konto utworzone. Zalogowano jako ${m[1]}.`],
+    [/^Вы вошли как (.+)\.$/, m => `Zalogowano jako ${m[1]}.`],
+    [/^Удалить участника (.+)\? Его сеансы завершатся\. Связанные заявки и журнал действий сохранятся\.$/, m => `Usunąć użytkownika ${m[1]}? Jego sesje zostaną zakończone. Powiązane wnioski i historia aktywności pozostaną.`],
+    [/^Аккаунт (.+) удалён\. Связанные заявки и журнал действий сохранены\.$/, m => `Konto ${m[1]} usunięto. Powiązane wnioski i historia aktywności zostały zachowane.`],
+    [/^Статус ABONA записан вручную: (.+)$/, m => `Status ABONA wpisany ręcznie: ${m[1]}`],
+    [/^Документ «(.+)» скачан для ручной проверки\.$/, m => `Dokument „${m[1]}” pobrano do kontroli ręcznej.`],
+    [/^Детали заявки (.+)$/, m => `Szczegóły wniosku: ${m[1]}`],
+    [/^Демо-роль для (.+)$/, m => `Rola demo dla ${m[1]}`],
+    [/^Заявка сохранена\. Изменения доступны команде проверки\.(.*)$/, m => `Wniosek zapisano. Zmiany są dostępne dla zespołu weryfikacji.${m[1].replace("Проверки:", "Kontrole:")}`]
+  ];
+  for (const [pattern, render] of patterns) {
+    const match = text.match(pattern);
+    if (match) return render(match);
+  }
+  return undefined;
+}
+
 function localizeNode(node: React.ReactNode, language: PortalLanguage): React.ReactNode {
   if (language === "ru") return node;
   const dictionary = interfaceTranslations[language];
@@ -810,6 +841,7 @@ function localizeNode(node: React.ReactNode, language: PortalLanguage): React.Re
       const required = trimmed.endsWith(" *");
       const key = required ? trimmed.slice(0, -2) : trimmed;
       let translated = dictionary[key];
+      if (!translated) translated = translateDynamicText(key, language) || "";
       if (!translated) {
         const codes = countryCodes.filter(code => countryNames.of(code) && code !== countryNames.of(code));
         if (codes.some(code => countryNames.of(code) === trimmed)) {
@@ -908,7 +940,7 @@ function Portal() {
   const [portalSettingsNotice, setPortalSettingsNotice] = useState("");
   const [customFormValues, setCustomFormValues] = useState<Record<string,string>>({});
   useEffect(() => { const saved = window.localStorage.getItem("portal-language"); if (saved === "ru" || saved === "en" || saved === "pl") setLanguage(saved); }, []);
-  useEffect(() => { document.documentElement.lang = language; }, [language]);
+  useEffect(() => { document.documentElement.lang = language; document.title = language === "en" ? "Carrier and cargo risk portal | Preview" : language === "pl" ? "Portal oceny ryzyka przewoźników i ładunków | Podgląd" : "Портал оценки рисков перевозчиков и грузов | Тестовая среда"; }, [language]);
   function changeLanguage(next: PortalLanguage) { setLanguage(next); window.localStorage.setItem("portal-language", next); }
   useEffect(() => {
     let active = true;
