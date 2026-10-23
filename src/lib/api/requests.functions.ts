@@ -284,7 +284,7 @@ export const updateCarrierFields = createServerFn({ method: "POST" })
     return { request: updated, event };
   });
 
-const maxDocumentBytes = 1024 * 1024;
+const maxDocumentBytes = 5 * 1024 * 1024;
 const documentTypes: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
 function decodeBase64(value: string) {
   const binary = atob(value);
@@ -299,7 +299,7 @@ function encodeBase64(bytes: Uint8Array) {
 }
 
 export const uploadRequestDocument = createServerFn({ method: "POST" })
-  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), category: z.enum(["license", "insurance_payment", "caf"]), base64: z.string().max(1_398_104) }))
+  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), category: z.enum(["license", "insurance_payment", "caf"]), base64: z.string().max(6_990_508) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     await requirePortalActor(data.actorRole);
@@ -312,19 +312,26 @@ export const uploadRequestDocument = createServerFn({ method: "POST" })
     const contentType = documentTypes[extension];
     if (!contentType) throw new Error("Поддерживаются только PDF, PNG, JPG, DOC и DOCX.");
     const bytes = decodeBase64(data.base64);
-    if (!bytes.length || bytes.byteLength > maxDocumentBytes) throw new Error("Каждый файл должен быть не пустым и не больше 1 МБ.");
+    if (!bytes.length || bytes.byteLength > maxDocumentBytes) throw new Error("Каждый файл должен быть не пустым и не больше 5 МБ.");
     const id = crypto.randomUUID();
     const document: DocumentMeta = { id, name: safeName, contentType, size: bytes.byteLength, category: data.category };
     const documents = [...(Array.isArray(request.documents) ? request.documents as unknown as DocumentMeta[] : []), document];
     const attachments = [...(Array.isArray(request.attachments) ? request.attachments as unknown as string[] : []), safeName];
     const updated = { ...request, documents, attachments, managerApproval: false, processStatus: request.lafRequested === true ? "08.5 LAF for Manager approval!" : "01. For verification" } as RequestData;
-    await DB.batch([
+    const base64Data = encodeBase64(bytes);
+    const chunkSize = 1_000_000;
+    const statements = [
       DB.prepare("INSERT INTO cargo_documents (id, request_id, original_name, content_type, size_bytes, base64_data) VALUES (?, ?, ?, ?, ?, ?)")
-        .bind(id, data.requestId, safeName, contentType, bytes.byteLength, encodeBase64(bytes)),
+        .bind(id, data.requestId, safeName, contentType, bytes.byteLength, ""),
+      ...Array.from({ length: Math.ceil(base64Data.length / chunkSize) }, (_, index) =>
+        DB.prepare("INSERT INTO cargo_document_chunks (document_id, request_id, chunk_index, chunk_data) VALUES (?, ?, ?, ?)")
+          .bind(id, data.requestId, index, base64Data.slice(index * chunkSize, (index + 1) * chunkSize))
+      ),
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.requestId),
       DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)")
         .bind(data.requestId, "Загружен документ", data.actorRole, JSON.stringify({ name: safeName, size: bytes.byteLength, contentType })),
-    ]);
+    ];
+    await DB.batch(statements);
     return { request: updated, document };
   });
 
@@ -341,6 +348,12 @@ export const downloadRequestDocument = createServerFn({ method: "POST" })
     const document = documents.find(item => item.id === data.documentId);
     if (!document) throw new Error("Документ не найден в этой заявке.");
     const stored = await DB.prepare("SELECT base64_data FROM cargo_documents WHERE id = ? AND request_id = ?").bind(document.id, data.requestId).first<{ base64_data: string }>();
-    if (!stored) throw new Error("Файл отсутствует в демонстрационном хранилище.");
-    return { file: { name: document.name, contentType: document.contentType, base64: stored.base64_data } };
+    let base64 = stored?.base64_data || "";
+    if (!base64) {
+      const chunks = await DB.prepare("SELECT chunk_data FROM cargo_document_chunks WHERE document_id = ? AND request_id = ? ORDER BY chunk_index")
+        .bind(document.id, data.requestId).all<{ chunk_data: string }>();
+      base64 = chunks.results.map(chunk => chunk.chunk_data).join("");
+    }
+    if (!base64) throw new Error("Файл отсутствует в демонстрационном хранилище.");
+    return { file: { name: document.name, contentType: document.contentType, base64 } };
   });

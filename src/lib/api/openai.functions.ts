@@ -20,7 +20,7 @@ const reviewInput = z.object({
   consent: z.literal(true),
 });
 const allowedTypes = new Set(["application/pdf", "image/png", "image/jpeg"]);
-const maxTotalBytes = 8 * 1024 * 1024;
+const maxTotalBytes = 20 * 1024 * 1024;
 const maxFiles = 9;
 const documentCategoryLabels: Record<string, string> = { license: "Лицензия", insurance_payment: "Страховка + Оплата", caf: "CAF" };
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -118,7 +118,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
     const unsupported = documents.filter(file => !allowedTypes.has(file.contentType)).map(file => file.name);
     if (!supported.length) throw new Error("Поддерживаются PDF, PNG и JPG. DOC/DOCX сначала сохраните как PDF.");
     if (supported.reduce((sum, file) => sum + file.size, 0) > maxTotalBytes) {
-      throw new Error("Общий размер PDF и изображений для одного запуска не должен превышать 8 МБ.");
+      throw new Error("Общий размер PDF и изображений для одного запуска не должен превышать 20 МБ.");
     }
 
     const usage = await DB.prepare(
@@ -130,8 +130,14 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
     for (const file of supported) {
       const stored = await DB.prepare("SELECT base64_data FROM cargo_documents WHERE id = ? AND request_id = ?")
         .bind(file.id, data.requestId).first<StoredDocument>();
-      if (!stored?.base64_data) throw new Error(`Файл «${file.name}» отсутствует в демонстрационном хранилище.`);
-      const dataUrl = toBase64DataUrl(file.contentType, stored.base64_data);
+      let base64 = stored?.base64_data || "";
+      if (!base64) {
+        const chunks = await DB.prepare("SELECT chunk_data FROM cargo_document_chunks WHERE document_id = ? AND request_id = ? ORDER BY chunk_index")
+          .bind(file.id, data.requestId).all<{ chunk_data: string }>();
+        base64 = chunks.results.map(chunk => chunk.chunk_data).join("");
+      }
+      if (!base64) throw new Error(`Файл «${file.name}» отсутствует в демонстрационном хранилище.`);
+      const dataUrl = toBase64DataUrl(file.contentType, base64);
       fileParts.push({ type: "input_text", text: `Раздел: ${documentCategoryLabels[file.category || ""] || "Без раздела"}. Имя файла: ${file.name}. Проверь этот файл и включи его выводы в общий отчёт.` });
       if (file.contentType === "application/pdf") {
         fileParts.push({ type: "input_file", filename: file.name, file_data: dataUrl });
