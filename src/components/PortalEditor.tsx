@@ -3,6 +3,12 @@ import type { ReactNode } from "react";
 import { defaultCountryCodes } from "../lib/portal-config";
 import type { PortalConfig } from "../lib/portal-config";
 
+
+function EditorAccordion({title,description,children}:{title:string;description:string;children:ReactNode}) {
+  const [open,setOpen]=useState(false);
+  return <section className="panel editor-section editor-accordion"><button type="button" className="editor-accordion-toggle" aria-expanded={open} onClick={()=>setOpen(value=>!value)}><span><strong>{title}</strong><small>{description}</small></span><span className="editor-accordion-icon" aria-hidden="true">{open?"−":"+"}</span></button>{open&&<div className="editor-accordion-content">{children}</div>}</section>;
+}
+
 const columnLabels: Record<PortalConfig["tableColumns"][number], string> = {
   company: "Компания / заявка", country: "Страна", vehicle: "Номера ТС", freightExchange: "Биржа груза", cargo: "Cargo",
   value: "Стоимость", carrierRisk: "Риск перевозчика", cargoRisk: "Риск груза",
