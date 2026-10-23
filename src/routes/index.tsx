@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import expressHeroesLogo from "../lib/express-heroes-logo";
 import { useEffect, useState } from "react";
 import { checkPolishKrs, checkVatWithVies, downloadRequestDocument, listRequests, saveRequest, updateAdminReviewFields, updateCarrierFields, updateProcessStatus, updateRequestWorkflow, uploadRequestDocument } from "../lib/api/requests.functions";
 import { registerPortalUser, loginPortalUser, logoutPortalUser, getPortalUser, listPortalUsers, assignPortalUserRole, removePortalUser } from "../lib/api/users.functions";
@@ -396,7 +397,7 @@ function Portal() {
   if (canWrite && portalIdentity && (portalIdentity.status !== "active" || !portalIdentity.role)) return <main className="auth-screen"><section className="panel access-request-panel"><div className="eyebrow">АККАУНТ СОЗДАН</div><h1>Ожидает назначения роли</h1><p>{portalIdentity.display_name}, ваш аккаунт {portalIdentity.email} сохранён. Admin назначит роль Spediteur, Approver или Admin.</p><small>Страница автоматически обновит статус. Пока роль не назначена, доступ к заявкам закрыт.</small><button className="primary-btn" onClick={()=>void handleLogout()}>Выйти</button></section></main>;
   return <div className="app-shell">
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark"><ShieldCheck size={21}/></div><div><strong>{portalConfig.portalName}</strong><small>ЛОГИСТИЧЕСКИЙ ПОРТАЛ</small></div></div>
+      <div className="brand"><div className="brand-logo-frame"><img className="brand-logo" src={expressHeroesLogo} alt="Express Heroes"/></div><div className="brand-copy"><strong>{portalConfig.portalName}</strong><small>ЛОГИСТИЧЕСКИЙ ПОРТАЛ</small></div></div>
       <div className="workspace-switch"><div className="workspace-icon">CR</div><div><strong>Команда проверки перевозчиков</strong><small>Тестовая среда</small></div><ChevronDown size={15}/></div>
       {[...nav, ...(customPages.length ? [{ label: "МОИ СТРАНИЦЫ", items: customPages.map(item => ({ name: item.title, icon: LayoutDashboard })) }] : [])].map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => <button key={item.name} onClick={() => {setPage(item.name); setSelected(null);}} className={`nav-item ${page === item.name ? "active" : ""}`}><item.icon size={17}/><span>{item.name}</span>{item.name === "Заявки" && <span className="nav-count">{rows.length}</span>}</button>)}</div>)}
       <div className="sidebar-bottom"><div className="connection"><span className="status-dot"/><div><strong>Демо-среда</strong><small>Нет активных интеграций</small></div></div><button className="nav-item" onClick={() => setPage("Настройки")}><Settings2 size={17}/>Настройки</button><div className="profile"><div className="avatar">{role === "Spediteur" ? "SP" : role === "Approver" ? "AP" : "AD"}</div><div><strong>{role === "Admin" ? "Demo Admin / Manager" : `Demo ${role}`}</strong><small>Тестовое представление роли</small></div><ChevronDown size={14}/></div></div>
@@ -510,6 +511,7 @@ function AssessmentDetail({row,onClose,onEdit,role,canWrite,processStatuses,onWo
   const [documentReviewError, setDocumentReviewError] = useState("");
   const [documentReviewLoading, setDocumentReviewLoading] = useState(false);
   const [documentConsent, setDocumentConsent] = useState(false);
+  useEffect(() => { const onEscape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); onClose(); } }; window.addEventListener("keydown", onEscape); return () => window.removeEventListener("keydown", onEscape); }, [onClose]);
   useEffect(() => { setDocumentReview(row.documentAiReview); setDocumentReviewError(""); setDocumentConsent(false); }, [row.id, row.documentAiReview]);
   async function runDocumentReview() {
     setDocumentReviewLoading(true);
