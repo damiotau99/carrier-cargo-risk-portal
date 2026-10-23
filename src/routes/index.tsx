@@ -429,8 +429,8 @@ function Portal() {
   const customPage = customPages.find(item => item.title === page);
   if (canWrite && !portalIdentity) {
     const registering = authMode === "register";
-    return <main className="auth-screen"><section className="panel access-request-panel">
-      <div className="panel-heading"><div><div className="eyebrow">ДОСТУП К ПОРТАЛУ</div><h1>{registering ? "Создать аккаунт" : "Войти в портал"}</h1><p>{registering ? "Укажите рабочий email и придумайте пароль. После регистрации Admin назначит роль." : "Войдите под email и паролем своего аккаунта."}</p></div><Pill tone="warning">PREVIEW</Pill></div>
+    return localizeNode(<main className="auth-screen"><section className="panel access-request-panel">
+      <label className="role-switch language-switch auth-language-switch"><Globe2 size={14}/><span>Язык</span><select aria-label="Язык интерфейса" value={language} onChange={event=>changeLanguage(event.target.value as PortalLanguage)}><option value="ru">Русский</option><option value="pl">Polski</option><option value="en">English</option></select></label><div className="panel-heading"><div><div className="eyebrow">ДОСТУП К ПОРТАЛУ</div><h1>{registering ? "Создать аккаунт" : "Войти в портал"}</h1><p>{registering ? "Укажите рабочий email и придумайте пароль. После регистрации Admin назначит роль." : "Войдите под email и паролем своего аккаунта."}</p></div><Pill tone="warning">PREVIEW</Pill></div>
       <form className="access-request-form" onSubmit={registering ? handleJoinPortal : handleLogin}>
         {registering && <label>Имя<input required minLength={2} maxLength={100} autoComplete="name" value={joinName} onChange={event=>setJoinName(event.target.value)} placeholder="Имя и фамилия"/></label>}
         <label>Email<input required type="email" maxLength={254} autoComplete="email" value={joinEmail} onChange={event=>setJoinEmail(event.target.value)} placeholder="name@company.com"/></label>
@@ -441,9 +441,9 @@ function Portal() {
       <button className="text-btn" type="button" onClick={()=>{setAuthMode(registering ? "login" : "register");setNotice("");}}>{registering ? "Уже есть аккаунт? Войти" : "Нет аккаунта? Зарегистрироваться"}</button>
       <small>Письмо для подтверждения email пока не отправляется. Адрес появится в списке пользователей Admin, роль будет назначена после проверки.</small>
       {notice && <div className="notice">{notice}<button onClick={() => setNotice("")} aria-label="Закрыть"><X size={15}/></button></div>}
-    </section></main>;
+    </section></main>, language);
   }
-  if (canWrite && portalIdentity && (portalIdentity.status !== "active" || !portalIdentity.role)) return <main className="auth-screen"><section className="panel access-request-panel"><div className="eyebrow">АККАУНТ СОЗДАН</div><h1>Ожидает назначения роли</h1><p>{portalIdentity.display_name}, ваш аккаунт {portalIdentity.email} сохранён. Admin назначит роль Spediteur, Approver или Admin.</p><small>Страница автоматически обновит статус. Пока роль не назначена, доступ к заявкам закрыт.</small><button className="primary-btn" onClick={()=>void handleLogout()}>Выйти</button></section></main>;
+  if (canWrite && portalIdentity && (portalIdentity.status !== "active" || !portalIdentity.role)) return localizeNode(<main className="auth-screen"><section className="panel access-request-panel"><label className="role-switch language-switch auth-language-switch"><Globe2 size={14}/><span>Язык</span><select aria-label="Язык интерфейса" value={language} onChange={event=>changeLanguage(event.target.value as PortalLanguage)}><option value="ru">Русский</option><option value="pl">Polski</option><option value="en">English</option></select></label><div className="eyebrow">АККАУНТ СОЗДАН</div><h1>Ожидает назначения роли</h1><p>{portalIdentity.display_name}, ваш аккаунт {portalIdentity.email} сохранён. Admin назначит роль Spediteur, Approver или Admin.</p><small>Страница автоматически обновит статус. Пока роль не назначена, доступ к заявкам закрыт.</small><button className="primary-btn" onClick={()=>void handleLogout()}>Выйти</button></section></main>, language);
   return localizeNode(<div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-logo-frame"><img className="brand-logo" src={expressHeroesLogo} alt="Express Heroes"/></div><div className="brand-copy"><strong>{portalConfig.portalName}</strong><small>ЛОГИСТИЧЕСКИЙ ПОРТАЛ</small></div></div>
