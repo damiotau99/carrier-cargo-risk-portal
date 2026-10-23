@@ -204,10 +204,8 @@ export const updateRequestWorkflow = createServerFn({ method: "POST" })
     return { request: updated, event };
   });
 
-const adminReviewStatuses = ["01. For verification", "01.1 Approve - need added to ABONA", "02. Positive", "03. Negative (no CAF available)", "04. No CMR Insurance (update and send back)", "05. No License (update and send back)", "06. Missing Info (update and send back)", "07. No email (please update)", "08. Processing", "08.5 LAF for Manager approval!", "09. Added to Abona", "10. Closed", "11. Run HBot", "12. WARNING: FAKE CARRIER", "13. Missing Copy of Payment"] as const;
-
 export const updateAdminReviewFields = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.string().min(1), actorRole: z.literal("Admin"), managerApproval: z.boolean(), processStatus: z.enum(adminReviewStatuses) }))
+  .validator(z.object({ id: z.string().min(1), actorRole: z.literal("Admin"), managerApproval: z.boolean(), processStatus: z.string().trim().min(1).max(80) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     await requirePortalActor(data.actorRole);
@@ -230,7 +228,7 @@ export const updateProcessStatus = createServerFn({ method: "POST" })
   .validator(z.object({
     id: z.string().min(1),
     actorRole: z.enum(["Spediteur", "Approver", "Admin"]),
-    processStatus: z.enum(adminReviewStatuses),
+    processStatus: z.string().trim().min(1).max(80),
   }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
