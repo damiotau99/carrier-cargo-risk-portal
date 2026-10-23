@@ -298,6 +298,21 @@ function encodeBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
+async function ensureDocumentChunkTable(DB: D1Database) {
+  // Preview deploys do not consistently auto-apply D1 migrations. Keep uploads
+  // functional by creating the additive chunk storage schema on first use.
+  await DB.prepare(`CREATE TABLE IF NOT EXISTS cargo_document_chunks (
+    document_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    chunk_index INTEGER NOT NULL,
+    chunk_data TEXT NOT NULL,
+    PRIMARY KEY (document_id, chunk_index),
+    FOREIGN KEY (document_id) REFERENCES cargo_documents(id) ON DELETE CASCADE
+  )`).run();
+  await DB.prepare(`CREATE INDEX IF NOT EXISTS cargo_document_chunks_request_id_idx
+    ON cargo_document_chunks(request_id, document_id, chunk_index)`).run();
+}
+
 export const uploadRequestDocument = createServerFn({ method: "POST" })
   .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), category: z.enum(["license", "insurance_payment", "caf"]), base64: z.string().max(6_990_508) }))
   .handler(async ({ data }) => {
@@ -307,6 +322,7 @@ export const uploadRequestDocument = createServerFn({ method: "POST" })
     if (!found) throw new Error("Сначала сохраните заявку, затем прикрепите документы.");
     const request = JSON.parse(found.data_json) as RequestData;
     if (["Утверждено", "Отклонено"].includes(String(request.status))) throw new Error("К решённой заявке нельзя добавлять документы.");
+    await ensureDocumentChunkTable(DB);
     const safeName = data.name.replace(/[\\/]/g, "_").replace(/[\x00-\x1f\x7f]/g, "");
     const extension = safeName.split(".").pop()?.toLowerCase() || "";
     const contentType = documentTypes[extension];
