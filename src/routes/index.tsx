@@ -420,7 +420,11 @@ const interfaceTranslations: Record<Exclude<PortalLanguage, "ru">, Record<string
 "Решение Approver":"Approver decision",
 "Запросить сведения":"Request information",
 "Утвердить":"Approve",
-"Отклонить":"Reject"
+"Отклонить":"Reject",
+    "ДОСТУП К ПОРТАЛУ":"PORTAL ACCESS",
+    "АККАУНТ СОЗДАН":"ACCOUNT CREATED",
+    "EU НДС (VAT) Information Exchange System (VIES)":"EU VAT Information Exchange System (VIES)",
+    "Проверки:":"Checks:"
   },
   pl: {
     "Обзор":"Przegląd","Заявки":"Wnioski","Проверки":"Kontrole","Управление ролями":"Zarządzanie rolami","Журнал действий":"Dziennik aktywności","Редактор портала":"Edytor portalu","Настройки":"Ustawienia","МОИ СТРАНИЦЫ":"MOJE STRONY","Портал оценки рисков":"Portal oceny ryzyka","ТЕСТОВАЯ СРЕДА":"ŚRODOWISKO TESTOWE","Роль аккаунта":"Rola konta","Язык":"Język","Подождите…":"Proszę czekać…","Выйти":"Wyloguj",
@@ -798,7 +802,11 @@ const interfaceTranslations: Record<Exclude<PortalLanguage, "ru">, Record<string
 "Решение Approver":"Decyzja Approver",
 "Запросить сведения":"Poproś o informacje",
 "Утвердить":"Zatwierdź",
-"Отклонить":"Odrzuć"
+"Отклонить":"Odrzuć",
+    "ДОСТУП К ПОРТАЛУ":"DOSTĘP DO PORTALU",
+    "АККАУНТ СОЗДАН":"KONTO UTWORZONE",
+    "EU НДС (VAT) Information Exchange System (VIES)":"Unijny System Wymiany Informacji o VAT (VIES)",
+    "Проверки:":"Kontrole:"
   }
 };
 function translateDynamicText(text: string, language: PortalLanguage): string | undefined {
