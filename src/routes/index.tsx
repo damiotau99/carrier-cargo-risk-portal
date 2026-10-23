@@ -56,9 +56,40 @@ function getCountryLocalizer(language: PortalLanguage) {
     if (source !== translated) byName.set(source, translated);
   }
   const entries = [...byName.entries()].sort(([a], [b]) => b.length - a.length);
-  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\type PortalLanguage = "ru" | "en" | "pl";");
-");
-  const pattern = entries.length ? new RegExp(entries.map(([name]) => escapeRegExp(name)).join("|"), "g") : null;
+  type CountryTrieNode = { children: Map<string, CountryTrieNode>; replacement?: string };
+  const trie: CountryTrieNode = { children: new Map() };
+  for (const [name, replacement] of entries) {
+    let node = trie;
+    for (const character of name) {
+      if (!node.children.has(character)) node.children.set(character, { children: new Map() });
+      node = node.children.get(character)!;
+    }
+    node.replacement = replacement;
+  }
+  const isWordCharacter = (value: string | undefined) => value !== undefined && /[\\p{L}\\p{N}]/u.test(value);
+  const replaceCountryNames = (value: string) => {
+    let result = "";
+    let index = 0;
+    while (index < value.length) {
+      let node = trie;
+      let cursor = index;
+      let bestReplacement: string | undefined;
+      let bestEnd = index;
+      while (cursor < value.length) {
+        const next = node.children.get(value[cursor]);
+        if (!next) break;
+        node = next;
+        cursor += 1;
+        if (node.replacement && !isWordCharacter(value[index - 1]) && !isWordCharacter(value[cursor])) {
+          bestReplacement = node.replacement;
+          bestEnd = cursor;
+        }
+      }
+      if (bestReplacement) { result += bestReplacement; index = bestEnd; }
+      else { result += value[index]; index += 1; }
+    }
+    return result;
+  };
   const cache = new Map<string, string>();
   const localizer = {
     byCode,
@@ -66,7 +97,7 @@ function getCountryLocalizer(language: PortalLanguage) {
     replace(value: string) {
       const previous = cache.get(value);
       if (previous !== undefined) return previous;
-      const translated = pattern ? value.replace(pattern, name => byName.get(name) || name) : value;
+      const translated = replaceCountryNames(value);
       if (cache.size < 5000) cache.set(value, translated);
       return translated;
     },
