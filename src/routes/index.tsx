@@ -48,7 +48,7 @@ function getCountryLocalizer(language: PortalLanguage) {
   const cached = countryLocalizerCache.get(language);
   if (cached) return cached;
   const displayNames = new Intl.DisplayNames([language], { type: "region" });
-  const byCode = new Map(countryCodes.map(code => [code, displayNames.of(code) || countryNames.of(code) || code]));
+  const byCode = new Map(countryCodes.map(code => [code, displayNames.of(code) || countryNames.of(code) || code] as const));
   const byName = new Map<string, string>();
   for (const code of countryCodes) {
     const source = countryNames.of(code) || code;
@@ -66,7 +66,7 @@ function getCountryLocalizer(language: PortalLanguage) {
     }
     node.replacement = replacement;
   }
-  const isWordCharacter = (value: string | undefined) => value !== undefined && /[\\p{L}\\p{N}]/u.test(value);
+  const isWordCharacter = (value: string | undefined) => value !== undefined && /[\p{L}\p{N}]/u.test(value);
   const replaceCountryNames = (value: string) => {
     let result = "";
     let index = 0;
