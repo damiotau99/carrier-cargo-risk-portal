@@ -204,6 +204,19 @@ export const updateRequestWorkflow = createServerFn({ method: "POST" })
     return { request: updated, event };
   });
 
+async function assertConfiguredProcessStatus(DB: D1Database, processStatus: string) {
+  let allowed: string[] = [];
+  try {
+    const saved = await DB.prepare("SELECT published_json FROM portal_settings WHERE id = 1").first<{ published_json: string }>();
+    if (saved?.published_json) {
+      const config = JSON.parse(saved.published_json) as { processStatuses?: Array<{ value?: unknown }> };
+      allowed = Array.isArray(config.processStatuses) ? config.processStatuses.map(item => item.value).filter((value): value is string => typeof value === "string") : [];
+    }
+  } catch { /* Older preview databases may not have the settings table yet. */ }
+  if (!allowed.length) allowed = ["01. For verification", "01.1 Approve - need added to ABONA", "02. Positive", "03. Negative (no CAF available)", "04. No CMR Insurance (update and send back)", "05. No License (update and send back)", "06. Missing Info (update and send back)", "07. No email (please update)", "08. Processing", "08.5 LAF for Manager approval!", "09. Added to Abona", "10. Closed", "11. Run HBot", "12. WARNING: FAKE CARRIER", "13. Missing Copy of Payment"];
+  if (!allowed.includes(processStatus)) throw new Error("Выбранный статус больше не доступен. Обновите список и выберите активный статус.");
+}
+
 export const updateAdminReviewFields = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().min(1), actorRole: z.literal("Admin"), managerApproval: z.boolean(), processStatus: z.string().trim().min(1).max(80) }))
   .handler(async ({ data }) => {
@@ -214,6 +227,7 @@ export const updateAdminReviewFields = createServerFn({ method: "POST" })
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
     const processStatus = data.managerApproval ? "01.1 Approve - need added to ABONA" : data.processStatus;
+    await assertConfiguredProcessStatus(DB, processStatus);
     const updated = { ...request, managerApproval: data.managerApproval, processStatus };
     await DB.batch([
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
@@ -236,6 +250,7 @@ export const updateProcessStatus = createServerFn({ method: "POST" })
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
+    await assertConfiguredProcessStatus(DB, data.processStatus);
     const updated = { ...request, processStatus: data.processStatus };
     await DB.batch([
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
