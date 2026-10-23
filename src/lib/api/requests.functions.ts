@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import type { D1Database } from "@cloudflare/workers-types";
 
 import { bindings } from "../bindings.server";
 import { getPortalSessionUser, requirePortalActor } from "../auth.server";
