@@ -65,3 +65,6 @@
 /* Center request details in a modal and dismiss on backdrop click */
 .detail-backdrop{position:fixed;inset:0;z-index:12;display:grid;place-items:center;padding:24px;background:#15233766;overflow-y:auto;overscroll-behavior:contain}.detail-drawer{position:relative;inset:auto;width:min(880px,100%);max-height:calc(100vh - 48px);border:1px solid #e1e7ef;border-radius:14px;box-shadow:0 24px 70px #0c1b2f40;padding:23px;overflow:auto;overscroll-behavior:contain}
 @media(max-width:640px){.detail-backdrop{padding:10px;place-items:center}.detail-drawer{width:100%;max-height:calc(100vh - 20px);padding:16px;border-radius:11px}}
+
+.language-switch{gap:6px;white-space:nowrap}.language-switch svg{color:#66809e;flex:none}.auth-language-switch{justify-content:flex-end;margin-bottom:14px}
+.document-upload-category .document-file-list{grid-column:1/-1;display:grid;gap:6px}.document-file-chip{display:flex;align-items:center;justify-content:space-between;gap:8px}.document-file-chip button{flex:none;border:0;background:transparent;color:#71839a;font-size:16px;line-height:1;cursor:pointer;padding:0 2px}.document-file-chip button:hover{color:#b42318}
