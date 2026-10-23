@@ -56,7 +56,7 @@ function getCountryLocalizer(language: PortalLanguage) {
     if (source !== translated) byName.set(source, translated);
   }
   const entries = [...byName.entries()].sort(([a], [b]) => b.length - a.length);
-  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\type PortalLanguage = "ru" | "en" | "pl";
+  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\type PortalLanguage = "ru" | "en" | "pl";");
 ");
   const pattern = entries.length ? new RegExp(entries.map(([name]) => escapeRegExp(name)).join("|"), "g") : null;
   const cache = new Map<string, string>();
