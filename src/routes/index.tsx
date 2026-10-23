@@ -814,7 +814,7 @@ function localizeNode(node: React.ReactNode, language: PortalLanguage): React.Re
         const codes = countryCodes.filter(code => countryNames.of(code) && code !== countryNames.of(code));
         if (codes.some(code => countryNames.of(code) === trimmed)) {
           const code = codes.find(code => countryNames.of(code) === trimmed)!;
-          translated = new Intl.DisplayNames([language], { type: "region" }).of(code) || undefined;
+          translated = new Intl.DisplayNames([language], { type: "region" }).of(code) || countryNames.of(code) || code;
         } else {
           translated = codes.reduce((text, code) => text.replaceAll(countryNames.of(code)!, new Intl.DisplayNames([language], { type: "region" }).of(code) || countryNames.of(code) || code), child);
           if (translated === child) return child;
