@@ -163,11 +163,11 @@ export const checkPolishKrs = createServerFn({ method: "POST" })
   });
 
 export const saveRequest = createServerFn({ method: "POST" })
-  .validator(z.object({ request: z.record(z.string(), z.unknown()), actorRole: z.enum(["Spediteur", "Approver"]) }))
+  .validator(z.object({ request: z.record(z.string(), z.unknown()), actorRole: z.enum(["Spediteur", "Approver", "Admin"]) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     await requirePortalActor(data.actorRole);
-    if (data.actorRole !== "Spediteur") throw new Error("Заявку может создать или изменить только Spediteur.");
+    if (data.actorRole !== "Spediteur" && data.actorRole !== "Admin") throw new Error("Заявку может создать или изменить только Spediteur или Admin.");
     const id = String(data.request.id || "");
     const existing = id ? await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(id).first<{ data_json: string }>() : null;
     const previous = existing ? JSON.parse(existing.data_json) as RequestData : null;
@@ -184,18 +184,19 @@ export const saveRequest = createServerFn({ method: "POST" })
   });
 
 export const updateRequestWorkflow = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.string().min(1), action: z.enum(["request_info", "approve", "reject"]), actorRole: z.enum(["Spediteur", "Approver"]), note: z.string().max(2000) }))
+  .validator(z.object({ id: z.string().min(1), action: z.enum(["request_info", "approve", "reject"]), actorRole: z.enum(["Spediteur", "Approver", "Admin"]), note: z.string().max(2000) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
-    await requirePortalActor(data.actorRole);
-    if (data.actorRole !== "Approver") throw new Error("Рассматривать, утверждать и отклонять заявки может только Approver.");
+    await requirePortalActor(data.actorRole, ["Approver", "Admin"]);
+    if (data.actorRole !== "Approver" && data.actorRole !== "Admin") throw new Error("Рассматривать, утверждать и отклонять заявки может Approver или Admin.");
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.id).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
     const request = JSON.parse(found.data_json) as RequestData;
     if (request.status !== "На согласовании") throw new Error("Решение доступно только по заявке на согласовании.");
     if (data.action === "approve" && request.lafRequested === true && request.managerApproval !== true) throw new Error("Для заявки с LAF перед решением Approver Admin / Manager должен подтвердить Manager Approval.");
     const status = data.action === "approve" ? "Утверждено" : data.action === "reject" ? "Отклонено" : "Недостающие сведения";
-    const eventType = data.action === "approve" ? "Approver утвердил заявку" : data.action === "reject" ? "Approver отклонил заявку" : "Approver запросил недостающие сведения";
+    const actorLabel = data.actorRole === "Admin" ? "Admin / Manager (Approver)" : "Approver";
+    const eventType = data.action === "approve" ? `${actorLabel} утвердил заявку` : data.action === "reject" ? `${actorLabel} отклонил заявку` : `${actorLabel} запросил недостающие сведения`;
     const updated = { ...request, status, ...(data.action === "approve" ? { processStatus: "01.1 Approve - need added to ABONA" } : {}), approverNote: data.note, decisionByRole: "Approver", decisionAt: new Date().toISOString() };
     await DB.batch([
       DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.id),
@@ -314,7 +315,7 @@ async function ensureDocumentChunkTable(DB: D1Database) {
 }
 
 export const uploadRequestDocument = createServerFn({ method: "POST" })
-  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.literal("Spediteur"), name: z.string().min(1).max(255), category: z.enum(["license", "insurance_payment", "caf"]), base64: z.string().max(13_981_016) }))
+  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.enum(["Spediteur", "Admin"]), name: z.string().min(1).max(255), category: z.enum(["license", "insurance_payment", "caf"]), base64: z.string().max(13_981_016) }))
   .handler(async ({ data }) => {
     const DB = requireDemoWrites();
     await requirePortalActor(data.actorRole);
