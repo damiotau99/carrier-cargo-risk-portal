@@ -174,7 +174,7 @@ export const saveRequest = createServerFn({ method: "POST" })
     if (previous && ["Утверждено", "Отклонено"].includes(String(previous.status))) throw new Error("Решённую заявку нельзя редактировать.");
     const lafRequested = data.request.lafRequested === true;
     const processStatus = lafRequested ? "08.5 LAF for Manager approval!" : "01. For verification";
-    const request = { ...data.request, id: id || `DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, status: previous?.status === "Недостающие сведения" ? "На согласовании" : previous?.status || "На согласовании", createdByRole: previous?.createdByRole || "Spediteur", createdByName: String(previous?.createdByName || data.request.createdByName || "Demo Spediteur"), createdByEmail: String(previous?.createdByEmail || data.request.createdByEmail || ""), approverNote: previous?.status === "Недостающие сведения" ? "" : previous?.approverNote || "", managerApproval: false, processStatus, lafRequested, documents: previous?.documents || [], date: previous?.date || new Date().toISOString() } as RequestData;
+    const request = { ...data.request, documentAiReview: undefined, id: id || `DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, status: previous?.status === "Недостающие сведения" ? "На согласовании" : previous?.status || "На согласовании", createdByRole: previous?.createdByRole || "Spediteur", createdByName: String(previous?.createdByName || data.request.createdByName || "Demo Spediteur"), createdByEmail: String(previous?.createdByEmail || data.request.createdByEmail || ""), approverNote: previous?.status === "Недостающие сведения" ? "" : previous?.approverNote || "", managerApproval: false, processStatus, lafRequested, documents: previous?.documents || [], date: previous?.date || new Date().toISOString() } as RequestData;
     const eventType = previous ? "Заявка изменена" : "Заявка создана и отправлена на согласование";
     await DB.batch([
       DB.prepare("INSERT INTO cargo_requests (id, data_json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json, updated_at = datetime('now')").bind(request.id, JSON.stringify(request)),
@@ -334,7 +334,7 @@ export const uploadRequestDocument = createServerFn({ method: "POST" })
     const document: DocumentMeta = { id, name: safeName, contentType, size: bytes.byteLength, category: data.category };
     const documents = [...(Array.isArray(request.documents) ? request.documents as unknown as DocumentMeta[] : []), document];
     const attachments = [...(Array.isArray(request.attachments) ? request.attachments as unknown as string[] : []), safeName];
-    const updated = { ...request, documents, attachments, managerApproval: false, processStatus: request.lafRequested === true ? "08.5 LAF for Manager approval!" : "01. For verification" } as RequestData;
+    const updated = { ...request, documentAiReview: undefined, documents, attachments, managerApproval: false, processStatus: request.lafRequested === true ? "08.5 LAF for Manager approval!" : "01. For verification" } as RequestData;
     const base64Data = encodeBase64(bytes);
     const chunkSize = 1_000_000;
     const statements = [
