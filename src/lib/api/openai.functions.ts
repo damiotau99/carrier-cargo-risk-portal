@@ -204,7 +204,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
           text: { format: { type: "json_schema", name: "carrier_document_review", strict: true, schema: reportSchema } },
           max_output_tokens: 5000,
         }),
-        signal: AbortSignal.timeout(55000),
+        signal: AbortSignal.timeout(110000),
       });
       if (![408, 429, 500, 502, 503, 504].includes(response.status) || attempt === 2) break;
       const err = await readError(response);
