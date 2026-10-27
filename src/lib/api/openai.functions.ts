@@ -16,7 +16,7 @@ type StoredDocument = { base64_data: string };
 
 const reviewInput = z.object({
   requestId: z.string().min(1).max(100),
-  actorRole: z.literal("Approver"),
+  actorRole: z.enum(["Approver", "Admin"]),
   consent: z.literal(true),
 });
 const allowedTypes = new Set(["application/pdf", "image/png", "image/jpeg"]);
