@@ -187,7 +187,6 @@ const interfaceTranslations: Record<Exclude<PortalLanguage, "ru">, Record<string
     "Эти тексты увидят все участники после публикации.":"All users will see this text after publication.",
     "Редактор портала недоступен":"Portal editor unavailable",
     "Информация из демонстрационной заявки":"Demo request information",
-    "Описание груза":"Cargo description",
     "Риск перевозчика":"Carrier risk",
     "Статус":"Status",
     "Ожидается":"Pending",
