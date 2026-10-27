@@ -94,6 +94,17 @@ async function sessionUser(DB: ReturnType<typeof portalDb>) {
     "SELECT u.id, u.email, u.display_name, u.role, u.status, u.email_verified, u.created_at, u.last_seen_at FROM portal_sessions s JOIN portal_users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > datetime('now')",
   ).bind(tokenHash).first<PortalUser>();
   if (user?.status === "suspended") return null;
+  // Keep the configured bootstrap administrator's privileges stable across preview sessions.
+  const adminEmail = bindings().PORTAL_ADMIN_EMAIL?.trim().toLowerCase();
+  if (user && adminEmail && user.email.toLowerCase() === adminEmail && user.role !== "Admin") {
+    await DB.batch([
+      DB.prepare("UPDATE portal_users SET role = 'Admin', status = 'active', updated_at = datetime('now') WHERE id = ?").bind(user.id),
+      DB.prepare("INSERT INTO portal_user_events (user_id, event_type, details) VALUES (?, ?, ?)")
+        .bind(user.id, "Восстановлена роль первоначального Admin", "Роль восстановлена по PORTAL_ADMIN_EMAIL при проверке сессии"),
+    ]);
+    user.role = "Admin";
+    user.status = "active";
+  }
   return user;
 }
 
