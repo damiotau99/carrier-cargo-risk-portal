@@ -194,7 +194,8 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
 
     let response: Response | undefined;
     for (let attempt = 0; attempt < 3; attempt++) {
-      response = await fetch("https://api.openai.com/v1/responses", {
+      try {
+        response = await fetch("https://api.openai.com/v1/responses", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${OPENAI_API_KEY}` },
         body: JSON.stringify({
@@ -205,7 +206,13 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
           max_output_tokens: 5000,
         }),
         signal: AbortSignal.timeout(110000),
-      });
+        });
+      } catch (error) {
+        if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) {
+          throw new Error("Проверка документов заняла больше 110 секунд. Файлы сохранены; попробуйте повторить проверку или запустить её для меньшего числа документов.");
+        }
+        throw error;
+      }
       if (![408, 429, 500, 502, 503, 504].includes(response.status) || attempt === 2) break;
       const err = await readError(response);
       if (response.status === 429 && (err.code === "insufficient_quota" || err.code === "credit_balance_exhausted" || /insufficient_quota|credit_balance_exhausted|billing hard limit|spend_limit_exceeded/i.test(err.message))) break;
