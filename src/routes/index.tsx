@@ -986,7 +986,8 @@ function Portal() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<RequestRow | null>(null);
-  const [aiCheckingIds, setAiCheckingIds] = useState<Set<string>>(() => new Set());\n  const updateAiChecking = (requestId: string, checking: boolean) => setAiCheckingIds(current => { const next = new Set(current); if (checking) next.add(requestId); else next.delete(requestId); return next; });
+  const [aiCheckingIds, setAiCheckingIds] = useState<Set<string>>(() => new Set());
+  const updateAiChecking = (requestId: string, checking: boolean) => setAiCheckingIds(current => { const next = new Set(current); if (checking) next.add(requestId); else next.delete(requestId); return next; });
   const [notice, setNotice] = useState("");
   const [company, setCompany] = useState("");
   const [vat, setVat] = useState("");
