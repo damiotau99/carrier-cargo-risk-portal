@@ -237,6 +237,8 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
     })).run();
 
     if (!OPENAI_API_KEY) throw new Error("В Cloudflare Preview не задан секрет OPENAI_API_KEY.");
+    if (!OPENAI_API_KEY) throw new Error("В Cloudflare Preview не задан секрет OPENAI_API_KEY.");
+
     let response: Response | undefined;
     let primaryPayload: unknown;
     let parsed: Record<string, unknown> | undefined;
@@ -254,7 +256,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
               model: "gpt-6-luna",
               instructions: formatAttempt === 0
                 ? instructions
-                : `${instructions}\\n\\nПовторный запрос: предыдущий ответ был неполным или не прошёл проверку структуры. Проверь все те же файлы ещё раз. Верни один компактный полный объект по схеме: краткие выводы, отдельная проверка каждого файла, без повторов и лишних деталей. Не сокращай и не пропускай обязательные поля.`,
+                : `${instructions}\n\nПовторный запрос: предыдущий ответ был неполным или не прошёл проверку структуры. Проверь все те же файлы ещё раз. Верни один компактный полный объект по схеме: краткие выводы, отдельная проверка каждого файла, без повторов и лишних деталей. Не сокращай и не пропускай обязательные поля.`,
               input: [{ role: "user", content: fileParts }],
               text: { format: { type: "json_schema", name: "carrier_document_review", strict: true, schema: reportSchema } },
               max_output_tokens: 10000,
@@ -290,7 +292,6 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
       }
     }
 
-    if (!OPENAI_API_KEY) throw new Error("В Cloudflare Preview не задан секрет OPENAI_API_KEY.");
     if (!response) throw new Error("Не удалось связаться с OpenAI. Заявка и документы сохранены.");
     if (!response.ok) {
       const detail = await readError(response);
