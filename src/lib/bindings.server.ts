@@ -31,6 +31,9 @@ type AppEnv = {
   PORTAL_ADMIN_BOOTSTRAP_SECRET?: string;
   // Set only as a Cloudflare Worker secret in the preview environment.
   OPENAI_API_KEY?: string;
+  // Optional OpenAI-compatible FreeLLMAPI gateway; keep both values as Worker secrets/vars.
+  FREELLM_API_BASE_URL?: string;
+  FREELLM_API_KEY?: string;
 };
 
 export function bindings(): AppEnv {
