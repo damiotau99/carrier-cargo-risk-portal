@@ -72,8 +72,10 @@ function validateReportShape(value: unknown): value is Record<string, unknown> {
   const report = value as Record<string, unknown>;
   return ["pass", "review", "fail", "manual_check"].includes(String(report.overall))
     && typeof report.summary === "string"
-    && ["carrierRiskScore", "cargoRiskScore", "riskConfidence"].every(key =>
-      Number.isInteger(report[key]) && Number(report[key]) >= 0 && Number(report[key]) <= 100)
+    && ["carrierRiskScore", "cargoRiskScore", "riskConfidence"].every(key => {
+      const score = report[key];
+      return typeof score === "number" && Number.isInteger(score) && score >= 0 && score <= 100;
+    })
     && typeof report.riskRationale === "string"
     && Array.isArray(report.reconciliations)
     && Array.isArray(report.checks)
@@ -101,6 +103,13 @@ function parseOutput(payload: unknown, provider = "OpenAI"): Record<string, unkn
 }
 
 async function callFreeLlm(baseUrl: string, apiKey: string, instructions: string, content: unknown) {
+  let gateway: URL;
+  try {
+    gateway = new URL(baseUrl);
+  } catch {
+    throw new Error("FREELLM_API_BASE_URL должен содержать полный HTTPS URL вида https://ваш-сервер/v1.");
+  }
+  if (gateway.protocol !== "https:") throw new Error("FreeLLMAPI должен быть доступен Worker по HTTPS.");
   const endpoint = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
   const response = await fetch(endpoint, {
     method: "POST",
