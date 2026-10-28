@@ -276,7 +276,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${OPENAI_API_KEY}` },
         body: JSON.stringify({
-          model: modelUsed,
+          model: "gpt-6-luna",
           instructions,
           input: [{ role: "user", content: fileParts }],
           text: { format: { type: "json_schema", name: "carrier_document_review", strict: true, schema: reportSchema } },
@@ -285,7 +285,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
         signal: AbortSignal.timeout(110000),
         });
       } catch (error) {
-        if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name) && canUseFreeLlmForDocuments) {
+        if (canUseFreeLlmForDocuments) {
           const fallback = await callFreeLlm(FREELLM_API_BASE_URL!, FREELLM_API_KEY!, freeLlmFallbackInstructions, freeLlmImageContent);
           fallbackPayload = fallback.payload;
           fallbackModel = fallback.model;
@@ -431,7 +431,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
       manualChecks: asTextList(parsed.manualChecks),
       unsupportedDocuments: unsupported,
       documents: supported.map(file => file.name),
-      model: "gpt-6-luna",
+      model: modelUsed,
       generatedAt: new Date().toISOString(),
       caveat: "AI-анализ не подтверждает подлинность документа и не заменяет проверку в официальном реестре.",
     };
