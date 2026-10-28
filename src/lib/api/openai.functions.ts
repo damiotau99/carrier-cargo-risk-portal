@@ -49,23 +49,82 @@ function safeProviderMessage(message: string, apiKey: string) {
     .slice(0, 400);
 }
 
-function parseOutput(payload: unknown): Record<string, unknown> {
+function outputText(payload: unknown): string {
   const data = payload as {
     output_text?: unknown;
     output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
+    choices?: Array<{ message?: { content?: unknown } }>;
   };
-  const raw = typeof data.output_text === "string"
-    ? data.output_text
-    : data.output?.flatMap(item => item.content || [])
-      .find(part => part.type === "output_text")?.text || "";
-  if (!raw.trim()) throw new Error("OpenAI вернул пустой отчёт. Заявка и документы сохранены.");
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
-  } catch {
-    // Structured Outputs should return JSON; treat any non-JSON result as an API error.
+  if (typeof data.output_text === "string") return data.output_text;
+  const responseText = data.output?.flatMap(item => item.content || [])
+    .find(part => part.type === "output_text")?.text;
+  if (typeof responseText === "string") return responseText;
+  const content = data.choices?.[0]?.message?.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content
+    .filter((part): part is { text: string } => Boolean(part) && typeof part === "object" && typeof (part as { text?: unknown }).text === "string")
+    .map(part => part.text).join("\n");
+  return "";
+}
+
+function validateReportShape(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const report = value as Record<string, unknown>;
+  return ["pass", "review", "fail", "manual_check"].includes(String(report.overall))
+    && typeof report.summary === "string"
+    && ["carrierRiskScore", "cargoRiskScore", "riskConfidence"].every(key =>
+      Number.isInteger(report[key]) && Number(report[key]) >= 0 && Number(report[key]) <= 100)
+    && typeof report.riskRationale === "string"
+    && Array.isArray(report.reconciliations)
+    && Array.isArray(report.checks)
+    && Array.isArray(report.missingDocuments)
+    && Array.isArray(report.manualChecks);
+}
+
+function parseOutput(payload: unknown, provider = "OpenAI"): Record<string, unknown> {
+  const raw = outputText(payload);
+  if (!raw.trim()) throw new Error(`${provider} вернул пустой отчёт. Заявка и документы сохранены.`);
+  const trimmed = raw.trim().replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, "");
+  const candidates = [trimmed];
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  for (const candidate of candidates) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (validateReportShape(parsed)) return parsed;
+    } catch {
+      // Try extracting a JSON object from prose or a fenced code block.
+    }
   }
-  throw new Error("OpenAI ответил, но не вернул корректный JSON-отчёт. Заявка и документы сохранены.");
+  throw new Error(`${provider} ответил, но не вернул полный корректный JSON-отчёт. Заявка и документы сохранены.`);
+}
+
+async function callFreeLlm(baseUrl: string, apiKey: string, instructions: string, content: unknown) {
+  const endpoint = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model: "auto",
+      messages: [
+        { role: "system", content: instructions },
+        { role: "user", content },
+      ],
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "carrier_document_review", strict: true, schema: reportSchema },
+      },
+      max_tokens: 5000,
+    }),
+    signal: AbortSignal.timeout(80000),
+  });
+  if (!response.ok) {
+    const detail = await readError(response);
+    throw new Error(`FreeLLM API не выполнил резервный запрос (HTTP ${response.status}).${detail.message ? ` ${safeProviderMessage(detail.message, apiKey)}` : ""}`);
+  }
+  const routedVia = response.headers.get("x-routed-via");
+  return { payload: await response.json(), model: routedVia ? `FreeLLM · ${routedVia}` : "FreeLLM API · auto" };
 }
 
 const reportSchema = {
