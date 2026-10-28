@@ -180,12 +180,12 @@ const reportSchema = {
 export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" })
   .validator(reviewInput)
   .handler(async ({ data }) => {
-    const { DB, APP_ENV, HF_ENV, LOCAL_DEMO_WRITES, OPENAI_API_KEY } = bindings();
+    const { DB, APP_ENV, HF_ENV, LOCAL_DEMO_WRITES, OPENAI_API_KEY, FREELLM_API_BASE_URL, FREELLM_API_KEY } = bindings();
     if (!DB || APP_ENV !== "demo" || HF_ENV !== "dev" || LOCAL_DEMO_WRITES !== "true") {
       throw new Error("AI-проверка документов доступна только в изолированной demo-среде.");
     }
     await requirePortalActor(data.actorRole, ["Approver", "Admin"]);
-    if (!OPENAI_API_KEY) throw new Error("В Cloudflare Preview не задан секрет OPENAI_API_KEY.");
+
     const found = await DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?")
       .bind(data.requestId).first<{ data_json: string }>();
     if (!found) throw new Error("Заявка не найдена.");
@@ -255,6 +255,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
       fileTransport: "PDF and image files are included directly in the Responses API request.",
     })).run();
 
+    if (!OPENAI_API_KEY) throw new Error("В Cloudflare Preview не задан секрет OPENAI_API_KEY.");
     let response: Response | undefined;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -262,7 +263,7 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${OPENAI_API_KEY}` },
         body: JSON.stringify({
-          model: "gpt-6-luna",
+          model: modelUsed,
           instructions,
           input: [{ role: "user", content: fileParts }],
           text: { format: { type: "json_schema", name: "carrier_document_review", strict: true, schema: reportSchema } },
@@ -295,7 +296,32 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
       if (response.status >= 500) throw new Error(`OpenAI временно недоступен (HTTP ${response.status}). Повторите позже.`);
       throw new Error(`Проверка OpenAI завершилась ошибкой (HTTP ${response.status}).${suffix}`);
     }
-    const parsed = parseOutput(await response.json());
+    const primaryPayload = await response.json();
+    let parsed: Record<string, unknown>;
+    let modelUsed = "gpt-6-luna";
+    const canUseFreeLlmForDocuments = Boolean(FREELLM_API_BASE_URL && FREELLM_API_KEY)
+      && supported.every(file => file.contentType === "image/png" || file.contentType === "image/jpeg");
+    try {
+      parsed = parseOutput(primaryPayload);
+    } catch (primaryParseError) {
+      if (!canUseFreeLlmForDocuments) {
+        const reason = supported.some(file => file.contentType === "application/pdf")
+          ? " Резервный FreeLLMAPI пока не получает PDF через этот шлюз; PDF и отчёт сохранены, автоматическая повторная проверка не выполнена."
+          : " FreeLLMAPI не настроен в Preview или не может получить эти файлы.";
+        throw new Error(`${primaryParseError instanceof Error ? primaryParseError.message : "OpenAI вернул некорректный отчёт."}${reason}`);
+      }
+      const imageContent = fileParts.map(part => {
+        if (part.type === "input_text") return { type: "text", text: part.text };
+        return { type: "image_url", image_url: { url: part.image_url, detail: "high" } };
+      });
+      const fallbackInstructions = [
+        instructions,
+        "Это резервный повторный анализ изображения, потому что основной провайдер вернул непригодный отчёт. Анализируй все вложенные изображения заново, не используй и не доверяй тексту предыдущего ответа модели. Верни только данные, подтверждённые изображениями и данными заявки.",
+      ].join("\n\n");
+      const fallback = await callFreeLlm(FREELLM_API_BASE_URL!, FREELLM_API_KEY!, fallbackInstructions, imageContent);
+      parsed = parseOutput(fallback.payload, "FreeLLMAPI");
+      modelUsed = fallback.model;
+    }
 
     const asTextList = (value: unknown) => Array.isArray(value)
       ? value.filter((item): item is string => typeof item === "string").slice(0, 20).map(item => item.slice(0, 500))
