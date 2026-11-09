@@ -1256,6 +1256,7 @@ function Portal() {
       setCompany(carrier.company); setRegisteredAddress(carrier.address); setEmail(carrier.email || ""); setTrustedCarrierMatchedVat(vat.toUpperCase().replace(/[^A-Z0-9]/g, ""));
       setInsurancePolicyNumber(carrier.insurancePolicyNumber || ""); setInsuranceValidUntil(carrier.insuranceValidUntil || ""); setInsuranceCoverage(carrier.insuranceCoverage || "");
       setLicenseNumber(carrier.licenseNumber || ""); setLicenseValidUntil(carrier.licenseValidUntil || "");
+      // Map a saved ISO country code back to the portal country label.
       const carrierCountryCode = carrier.country.trim().toUpperCase();
       if (/^[A-Z]{2}$/.test(carrierCountryCode)) { const matchedCountry = worldCountries.find(item => item.code === carrierCountryCode); if (matchedCountry) setCountry(matchedCountry.name); }
       setTrustedCarrierNotice(language === "ru" ? "Постоянный перевозчик найден: реквизиты, страховка и лицензия подставлены из справочника Admin." : language === "pl" ? "Znaleziono stałego przewoźnika: dane, ubezpieczenie i licencja zostały uzupełnione z katalogu Admina." : "Regular carrier found: company, insurance and licence details were filled from the Admin directory.");
