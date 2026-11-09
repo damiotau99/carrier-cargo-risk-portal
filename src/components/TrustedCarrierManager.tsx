@@ -22,7 +22,7 @@ type Carrier = {
 const copy = {
   ru: {
     title: "Постоянные перевозчики",
-    subtitle: "Добавляйте проверенных перевозчиков один раз. При вводе их VAT в заявке данные подставятся автоматически.",
+    subtitle: "Сохраните перевозчика один раз: Lief.Nr., реквизиты и документы страховки, оплаты и лицензии. При вводе VAT данные подставятся в заявку.",
     add: "Добавить перевозчика",
     edit: "Редактировать",
     remove: "Удалить",
@@ -56,7 +56,7 @@ const copy = {
   },
   en: {
     title: "Regular carriers",
-    subtitle: "Save recurring carriers once. Their details will be filled automatically when their VAT is entered in a request.",
+    subtitle: "Save the carrier’s Lief.Nr., details, and insurance, payment, and licence documents once. Entering their VAT fills the request automatically.",
     add: "Add carrier",
     edit: "Edit",
     remove: "Delete",
@@ -90,7 +90,7 @@ const copy = {
   },
   pl: {
     title: "Stali przewoźnicy",
-    subtitle: "Zapisz stałych przewoźników raz. Ich dane zostaną automatycznie uzupełnione po wpisaniu VAT we wniosku.",
+    subtitle: "Zapisz Lief.Nr., dane oraz dokumenty ubezpieczenia, płatności i licencji przewoźnika. Po wpisaniu VAT dane uzupełnią się we wniosku.",
     add: "Dodaj przewoźnika",
     edit: "Edytuj",
     remove: "Usuń",
