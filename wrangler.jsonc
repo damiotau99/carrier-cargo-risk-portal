@@ -34,7 +34,7 @@
   // platform Outbound Worker injects them on server-side egress.
   "vars": { "HF_ENV": "dev", "APP_ENV": "demo", "APP_SLUG": "app-slug-placeholder", "LOCAL_DEMO_WRITES": "true" },
   "d1_databases": [
-    { "binding": "DB", "database_name": "carrier-cargo-risk-demo", "database_id": "00000000-0000-0000-0000-000000000000" }
+    { "binding": "DB", "database_name": "carrier-cargo-risk-db", "database_id": "03a26427-b88f-4a41-b8d7-217755267d4f" }
   ],  "previews": {
     "vars": {
       "HF_ENV": "dev",
