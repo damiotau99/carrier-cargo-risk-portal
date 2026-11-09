@@ -405,10 +405,12 @@ export const reviewCarrierDocumentsWithOpenAI = createServerFn({ method: "POST" 
       generatedAt: new Date().toISOString(),
       caveat: "AI-анализ не подтверждает подлинность документа и не заменяет проверку в официальном реестре.",
     };
-    const updated = { ...request, documentAiReview: review };
+    // Merge the AI result into the latest stored JSON atomically. The AI request can
+    // take long enough for an Approver to decide meanwhile; rewriting the snapshot
+    // loaded before the AI call would silently undo that approval and its process status.
     await DB.batch([
-      DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?")
-        .bind(JSON.stringify(updated), data.requestId),
+      DB.prepare("UPDATE cargo_requests SET data_json = json_set(data_json, '$.documentAiReview', json(?)), updated_at = datetime('now') WHERE id = ?")
+        .bind(JSON.stringify(review), data.requestId),
       DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)")
         .bind(data.requestId, "OpenAI document review completed", data.actorRole, JSON.stringify({
           overall: review.overall, documents: review.documents, generatedAt: review.generatedAt,
