@@ -162,6 +162,102 @@ export const checkPolishKrs = createServerFn({ method: "POST" })
     return { request: updated, event };
   });
 
+
+type TrustedCarrierProfile = { id: string; vat: string; company: string; country: string; address: string; email?: string; insurancePolicyNumber?: string; insuranceValidUntil?: string; insuranceCoverage?: string; licenseNumber?: string; licenseValidUntil?: string; updatedAt: string };
+function normalizeCarrierVat(value: string, countryCode?: string) { const normalized = value.toUpperCase().replace(/[^A-Z0-9]/g, ""); return countryCode?.toUpperCase() === "PL" && !normalized.startsWith("PL") ? `PL${normalized}` : normalized; }
+async function ensureTrustedCarriersTable(DB: D1Database) {
+  await DB.prepare(`CREATE TABLE IF NOT EXISTS trusted_carriers (
+    vat_normalized TEXT PRIMARY KEY,
+    data_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+  await DB.prepare(`CREATE TABLE IF NOT EXISTS trusted_carrier_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    carrier_vat TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    actor_role TEXT NOT NULL,
+    details TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+}
+export const listTrustedCarriers = createServerFn({ method: "GET" })
+  .validator(z.object({ actorRole: z.literal("Admin") }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole, ["Admin"]);
+    await ensureTrustedCarriersTable(DB);
+    const rows = await DB.prepare("SELECT data_json FROM trusted_carriers ORDER BY updated_at DESC").all<{ data_json: string }>();
+    return { carriers: rows.results.map(row => JSON.parse(row.data_json) as TrustedCarrierProfile) };
+  });
+export const findTrustedCarrierByVat = createServerFn({ method: "GET" })
+  .validator(z.object({ vat: z.string().min(1).max(40), countryCode: z.string().length(2).optional(), actorRole: z.enum(["Spediteur", "Admin"]) }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole, ["Spediteur", "Admin"]);
+    await ensureTrustedCarriersTable(DB);
+    const normalized = normalizeCarrierVat(data.vat, data.countryCode);
+    const row = await DB.prepare("SELECT data_json FROM trusted_carriers WHERE vat_normalized = ?").bind(normalized).first<{ data_json: string }>();
+    return { carrier: row ? JSON.parse(row.data_json) as TrustedCarrierProfile : null };
+  });
+export const saveTrustedCarrier = createServerFn({ method: "POST" })
+  .validator(z.object({
+    actorRole: z.literal("Admin"),
+    vat: z.string().trim().min(1).max(40),
+    company: z.string().trim().min(2).max(200),
+    country: z.string().trim().regex(/^[A-Za-z]{2}$/, "Укажите двухбуквенный код страны ISO, например PL."),
+    address: z.string().trim().min(3).max(300),
+    email: z.string().trim().max(200).optional().default(""),
+    insurancePolicyNumber: z.string().trim().max(100).optional().default(""),
+    insuranceValidUntil: z.string().trim().max(20).optional().default(""),
+    insuranceCoverage: z.string().trim().max(100).optional().default(""),
+    licenseNumber: z.string().trim().max(100).optional().default(""),
+    licenseValidUntil: z.string().trim().max(20).optional().default(""),
+  }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole, ["Admin"]);
+    await ensureTrustedCarriersTable(DB);
+    const normalized = normalizeCarrierVat(data.vat, data.country);
+    if (!normalized) throw new Error("Укажите корректный VAT/NIP.");
+    const existing = await DB.prepare("SELECT data_json FROM trusted_carriers WHERE vat_normalized = ?").bind(normalized).first<{ data_json: string }>();
+    const previous = existing ? JSON.parse(existing.data_json) as TrustedCarrierProfile : null;
+    const carrier: TrustedCarrierProfile = {
+      id: previous?.id || crypto.randomUUID(),
+      vat: data.vat.trim().toUpperCase(),
+      company: data.company.trim(),
+      country: data.country.trim(),
+      address: data.address.trim(),
+      email: data.email || "",
+      insurancePolicyNumber: data.insurancePolicyNumber || "",
+      insuranceValidUntil: data.insuranceValidUntil || "",
+      insuranceCoverage: data.insuranceCoverage || "",
+      licenseNumber: data.licenseNumber || "",
+      licenseValidUntil: data.licenseValidUntil || "",
+      updatedAt: new Date().toISOString(),
+    };
+    await DB.batch([
+      DB.prepare("INSERT INTO trusted_carriers (vat_normalized, data_json, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(vat_normalized) DO UPDATE SET data_json = excluded.data_json, updated_at = datetime('now')").bind(normalized, JSON.stringify(carrier)),
+      DB.prepare("INSERT INTO trusted_carrier_events (carrier_vat, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(carrier.vat, previous ? "Постоянный перевозчик обновлён" : "Постоянный перевозчик добавлен", data.actorRole, JSON.stringify({ company: carrier.company })),
+    ]);
+    return { carrier };
+  });
+export const deleteTrustedCarrier = createServerFn({ method: "POST" })
+  .validator(z.object({ actorRole: z.literal("Admin"), vat: z.string().min(1).max(40), countryCode: z.string().length(2) }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole, ["Admin"]);
+    await ensureTrustedCarriersTable(DB);
+    const normalized = normalizeCarrierVat(data.vat, data.countryCode);
+    const row = await DB.prepare("SELECT data_json FROM trusted_carriers WHERE vat_normalized = ?").bind(normalized).first<{ data_json: string }>();
+    if (!row) return { deleted: false };
+    const carrier = JSON.parse(row.data_json) as TrustedCarrierProfile;
+    await DB.batch([
+      DB.prepare("DELETE FROM trusted_carriers WHERE vat_normalized = ?").bind(normalized),
+      DB.prepare("INSERT INTO trusted_carrier_events (carrier_vat, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(carrier.vat, "Постоянный перевозчик удалён", data.actorRole, JSON.stringify({ company: carrier.company })),
+    ]);
+    return { deleted: true };
+  });
+
 export const saveRequest = createServerFn({ method: "POST" })
   .validator(z.object({ request: z.record(z.string(), z.unknown()), actorRole: z.enum(["Spediteur", "Approver", "Admin"]) }))
   .handler(async ({ data }) => {
