@@ -1290,7 +1290,7 @@ function Portal() {
         setSelected(savedRow);
         setFiles(current => current.filter(item => item.file !== file));
       }
-      if (trustedCarrierMatchedVat && trustedCarrierCountryCode && role !== "Approver") {
+      if (trustedCarrierMatchedVat && trustedCarrierCountryCode) {
         const attached = await attachTrustedCarrierDocumentsToRequest({ data: { requestId: savedRow.id, actorRole: role as "Spediteur" | "Admin", vat: trustedCarrierMatchedVat, countryCode: trustedCarrierCountryCode } });
         savedRow = attached.request as unknown as RequestRow;
         setRows(prev => prev.map(r => r.id === savedRow!.id ? savedRow! : r));
