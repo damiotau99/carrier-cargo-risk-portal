@@ -164,7 +164,7 @@ export const checkPolishKrs = createServerFn({ method: "POST" })
 
 
 type TrustedCarrierProfile = { id: string; vat: string; company: string; country: string; address: string; email?: string; insurancePolicyNumber?: string; insuranceValidUntil?: string; insuranceCoverage?: string; licenseNumber?: string; licenseValidUntil?: string; updatedAt: string };
-function normalizeCarrierVat(value: string, countryCode?: string) { const normalized = value.toUpperCase().replace(/[^A-Z0-9]/g, ""); return countryCode?.toUpperCase() === "PL" && !normalized.startsWith("PL") ? `PL${normalized}` : normalized; }
+function normalizeCarrierVat(value: string, countryCode?: string) { const normalized = value.toUpperCase().replace(/[^A-Z0-9]/g, ""); const hasVatCountryPrefix = /^[A-Z]{2}/.test(normalized); return countryCode?.toUpperCase() === "PL" && !hasVatCountryPrefix ? `PL${normalized}` : normalized; }
 async function ensureTrustedCarriersTable(DB: D1Database) {
   await DB.prepare(`CREATE TABLE IF NOT EXISTS trusted_carriers (
     vat_normalized TEXT PRIMARY KEY,
