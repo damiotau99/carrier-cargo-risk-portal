@@ -163,7 +163,8 @@ export const checkPolishKrs = createServerFn({ method: "POST" })
   });
 
 
-type TrustedCarrierProfile = { id: string; vat: string; company: string; country: string; address: string; email?: string; insurancePolicyNumber?: string; insuranceValidUntil?: string; insuranceCoverage?: string; licenseNumber?: string; licenseValidUntil?: string; updatedAt: string };
+type TrustedCarrierDocumentMeta = { id: string; name: string; contentType: string; size: number; category: "license" | "insurance" | "payment" };
+type TrustedCarrierProfile = { id: string; vat: string; company: string; country: string; address: string; email?: string; liefNr?: string; insurancePolicyNumber?: string; insuranceValidUntil?: string; insuranceCoverage?: string; licenseNumber?: string; licenseValidUntil?: string; documents?: TrustedCarrierDocumentMeta[]; updatedAt: string };
 function normalizeCarrierVat(value: string, countryCode?: string) { const normalized = value.toUpperCase().replace(/[^A-Z0-9]/g, ""); const hasVatCountryPrefix = /^[A-Z]{2}/.test(normalized); return countryCode?.toUpperCase() === "PL" && !hasVatCountryPrefix ? `PL${normalized}` : normalized; }
 async function ensureTrustedCarriersTable(DB: D1Database) {
   await DB.prepare(`CREATE TABLE IF NOT EXISTS trusted_carriers (
@@ -171,6 +172,14 @@ async function ensureTrustedCarriersTable(DB: D1Database) {
     data_json TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`).run();
+  await DB.prepare(`CREATE TABLE IF NOT EXISTS trusted_carrier_document_chunks (
+    document_id TEXT NOT NULL,
+    vat_normalized TEXT NOT NULL,
+    chunk_index INTEGER NOT NULL,
+    chunk_data TEXT NOT NULL,
+    PRIMARY KEY (document_id, chunk_index)
+  )`).run();
+  await DB.prepare(`CREATE INDEX IF NOT EXISTS trusted_carrier_document_chunks_vat_idx ON trusted_carrier_document_chunks(vat_normalized, document_id, chunk_index)`).run();
   await DB.prepare(`CREATE TABLE IF NOT EXISTS trusted_carrier_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     carrier_vat TEXT NOT NULL,
@@ -207,6 +216,7 @@ export const saveTrustedCarrier = createServerFn({ method: "POST" })
     country: z.string().trim().regex(/^[A-Za-z]{2}$/, "Укажите двухбуквенный код страны ISO, например PL."),
     address: z.string().trim().min(3).max(300),
     email: z.string().trim().max(200).optional().default(""),
+    liefNr: z.string().trim().max(100).optional().default(""),
     insurancePolicyNumber: z.string().trim().max(100).optional().default(""),
     insuranceValidUntil: z.string().trim().max(20).optional().default(""),
     insuranceCoverage: z.string().trim().max(100).optional().default(""),
@@ -228,6 +238,8 @@ export const saveTrustedCarrier = createServerFn({ method: "POST" })
       country: data.country.trim(),
       address: data.address.trim(),
       email: data.email || "",
+      liefNr: data.liefNr || "",
+      documents: previous?.documents || [],
       insurancePolicyNumber: data.insurancePolicyNumber || "",
       insuranceValidUntil: data.insuranceValidUntil || "",
       insuranceCoverage: data.insuranceCoverage || "",
@@ -252,10 +264,107 @@ export const deleteTrustedCarrier = createServerFn({ method: "POST" })
     if (!row) return { deleted: false };
     const carrier = JSON.parse(row.data_json) as TrustedCarrierProfile;
     await DB.batch([
+      DB.prepare("DELETE FROM trusted_carrier_document_chunks WHERE vat_normalized = ?").bind(normalized),
       DB.prepare("DELETE FROM trusted_carriers WHERE vat_normalized = ?").bind(normalized),
       DB.prepare("INSERT INTO trusted_carrier_events (carrier_vat, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(carrier.vat, "Постоянный перевозчик удалён", data.actorRole, JSON.stringify({ company: carrier.company })),
     ]);
     return { deleted: true };
+  });
+
+
+export const uploadTrustedCarrierDocument = createServerFn({ method: "POST" })
+  .validator(z.object({ actorRole: z.literal("Admin"), vat: z.string().min(1).max(40), countryCode: z.string().length(2), category: z.enum(["license", "insurance", "payment"]), name: z.string().min(1).max(255), base64: z.string().max(13_981_016) }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole, ["Admin"]);
+    await ensureTrustedCarriersTable(DB);
+    const normalized = normalizeCarrierVat(data.vat, data.countryCode);
+    const found = await DB.prepare("SELECT data_json FROM trusted_carriers WHERE vat_normalized = ?").bind(normalized).first<{ data_json: string }>();
+    if (!found) throw new Error("Сначала сохраните карточку постоянного перевозчика.");
+    const carrier = JSON.parse(found.data_json) as TrustedCarrierProfile;
+    const safeName = data.name.replace(/[\\/]/g, "_").replace(/[\\x00-\\x1f\\x7f]/g, "");
+    const extension = safeName.split(".").pop()?.toLowerCase() || "";
+    const contentType = documentTypes[extension];
+    if (!contentType) throw new Error("Поддерживаются PDF, PNG, JPG, DOC и DOCX.");
+    const bytes = decodeBase64(data.base64);
+    if (!bytes.length || bytes.byteLength > maxDocumentBytes) throw new Error("Файл должен быть непустым и не больше 10 МБ.");
+    const id = crypto.randomUUID();
+    const document: TrustedCarrierDocumentMeta = { id, name: safeName, contentType, size: bytes.byteLength, category: data.category };
+    const documents = [...(carrier.documents || []).filter(item => item.category !== data.category), document];
+    const updated = { ...carrier, documents, updatedAt: new Date().toISOString() };
+    const base64Data = encodeBase64(bytes);
+    const chunkSize = 1_000_000;
+    const replaced = (carrier.documents || []).filter(item => item.category === data.category);
+    const statements = [
+      ...replaced.flatMap(item => [
+        DB.prepare("DELETE FROM trusted_carrier_document_chunks WHERE document_id = ? AND vat_normalized = ?").bind(item.id, normalized),
+      ]),
+      ...Array.from({ length: Math.ceil(base64Data.length / chunkSize) }, (_, index) =>
+        DB.prepare("INSERT INTO trusted_carrier_document_chunks (document_id, vat_normalized, chunk_index, chunk_data) VALUES (?, ?, ?, ?)")
+          .bind(id, normalized, index, base64Data.slice(index * chunkSize, (index + 1) * chunkSize))
+      ),
+      DB.prepare("UPDATE trusted_carriers SET data_json = ?, updated_at = datetime('now') WHERE vat_normalized = ?").bind(JSON.stringify(updated), normalized),
+      DB.prepare("INSERT INTO trusted_carrier_events (carrier_vat, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(carrier.vat, "Документ постоянного перевозчика добавлен", data.actorRole, JSON.stringify({ name: safeName, category: data.category, size: bytes.byteLength })),
+    ];
+    await DB.batch(statements);
+    return { carrier: updated, document };
+  });
+
+export const downloadTrustedCarrierDocument = createServerFn({ method: "POST" })
+  .validator(z.object({ actorRole: z.literal("Admin"), vat: z.string().min(1).max(40), countryCode: z.string().length(2), documentId: z.string().uuid() }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole, ["Admin"]);
+    await ensureTrustedCarriersTable(DB);
+    const normalized = normalizeCarrierVat(data.vat, data.countryCode);
+    const found = await DB.prepare("SELECT data_json FROM trusted_carriers WHERE vat_normalized = ?").bind(normalized).first<{ data_json: string }>();
+    if (!found) throw new Error("Перевозчик не найден.");
+    const carrier = JSON.parse(found.data_json) as TrustedCarrierProfile;
+    const document = (carrier.documents || []).find(item => item.id === data.documentId);
+    if (!document) throw new Error("Документ не найден.");
+    const chunks = await DB.prepare("SELECT chunk_data FROM trusted_carrier_document_chunks WHERE document_id = ? AND vat_normalized = ? ORDER BY chunk_index")
+      .bind(document.id, normalized).all<{ chunk_data: string }>();
+    const base64 = chunks.results.map(item => item.chunk_data).join("");
+    if (!base64) throw new Error("Файл отсутствует в хранилище.");
+    return { file: { name: document.name, contentType: document.contentType, base64 } };
+  });
+
+export const attachTrustedCarrierDocumentsToRequest = createServerFn({ method: "POST" })
+  .validator(z.object({ requestId: z.string().min(1).max(100), actorRole: z.enum(["Spediteur", "Admin"]), vat: z.string().min(1).max(40), countryCode: z.string().length(2) }))
+  .handler(async ({ data }) => {
+    const DB = requireDemoWrites();
+    await requirePortalActor(data.actorRole);
+    await ensureTrustedCarriersTable(DB);
+    await ensureDocumentChunkTable(DB);
+    const normalized = normalizeCarrierVat(data.vat, data.countryCode);
+    const [requestRow, carrierRow] = await Promise.all([
+      DB.prepare("SELECT data_json FROM cargo_requests WHERE id = ?").bind(data.requestId).first<{ data_json: string }>(),
+      DB.prepare("SELECT data_json FROM trusted_carriers WHERE vat_normalized = ?").bind(normalized).first<{ data_json: string }>(),
+    ]);
+    if (!requestRow) throw new Error("Заявка не найдена.");
+    if (!carrierRow) return { request: JSON.parse(requestRow.data_json) as RequestData, attached: 0 };
+    const request = JSON.parse(requestRow.data_json) as RequestData;
+    const carrier = JSON.parse(carrierRow.data_json) as TrustedCarrierProfile;
+    const currentDocuments = Array.isArray(request.documents) ? request.documents as unknown as DocumentMeta[] : [];
+    const knownIds = new Set(currentDocuments.map(item => item.id));
+    const newDocuments = (carrier.documents || []).filter(item => !knownIds.has(item.id));
+    const statements: Array<ReturnType<D1Database["prepare"]>> = [];
+    for (const document of newDocuments) {
+      const chunks = await DB.prepare("SELECT chunk_index, chunk_data FROM trusted_carrier_document_chunks WHERE document_id = ? AND vat_normalized = ? ORDER BY chunk_index")
+        .bind(document.id, normalized).all<{ chunk_index: number; chunk_data: string }>();
+      if (!chunks.results.length) continue;
+      const category = document.category === "license" ? "license" : "insurance_payment";
+      currentDocuments.push({ id: document.id, name: document.name, contentType: document.contentType, size: document.size, category });
+      statements.push(DB.prepare("INSERT INTO cargo_documents (id, request_id, original_name, content_type, size_bytes, base64_data) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(document.id, data.requestId, document.name, document.contentType, document.size, ""));
+      for (const chunk of chunks.results) statements.push(DB.prepare("INSERT INTO cargo_document_chunks (document_id, request_id, chunk_index, chunk_data) VALUES (?, ?, ?, ?)")
+        .bind(document.id, data.requestId, chunk.chunk_index, chunk.chunk_data));
+    }
+    const updated = { ...request, company: carrier.company, country: carrier.country, registeredAddress: carrier.address, email: carrier.email || request.email, liefNr: carrier.liefNr || request.liefNr, insurancePolicyNumber: carrier.insurancePolicyNumber || request.insurancePolicyNumber, insuranceValidUntil: carrier.insuranceValidUntil || request.insuranceValidUntil, insuranceCoverage: carrier.insuranceCoverage || request.insuranceCoverage, licenseNumber: carrier.licenseNumber || request.licenseNumber, licenseValidUntil: carrier.licenseValidUntil || request.licenseValidUntil, trustedCarrierVat: carrier.vat, documents: currentDocuments, attachments: [...new Set([...(Array.isArray(request.attachments) ? request.attachments as string[] : []), ...newDocuments.map(item => item.name)])] } as RequestData;
+    statements.push(DB.prepare("UPDATE cargo_requests SET data_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(updated), data.requestId));
+    if (newDocuments.length) statements.push(DB.prepare("INSERT INTO request_events (request_id, event_type, actor_role, details) VALUES (?, ?, ?, ?)").bind(data.requestId, "Документы постоянного перевозчика прикреплены", data.actorRole, JSON.stringify({ documents: newDocuments.map(item => item.name) })));
+    await DB.batch(statements);
+    return { request: updated, attached: newDocuments.length };
   });
 
 export const saveRequest = createServerFn({ method: "POST" })
